@@ -15,10 +15,17 @@ import (
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
 "github.com/foundry-ai/foundry/internal/store"
+"github.com/foundry-ai/foundry/internal/telemetry"
 "github.com/foundry-ai/foundry/internal/worker"
 )
 
+var version = "dev"
+
 func main() {
+if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v" || os.Args[1] == "version") {
+	fmt.Println(version)
+	return
+}
 cfg := config.Load()
 
 // Setup structured logger
@@ -38,11 +45,19 @@ slog.SetDefault(logger)
 
 logger.Info("starting Foundry",
 slog.Bool("dev_mode", cfg.DevMode),
-slog.Int("http_port", cfg.HTTPPort))
+slog.Int("http_port", cfg.HTTPPort),
+slog.String("version", version))
+
+// OpenTelemetry
+otelShutdown, err := telemetry.Setup("foundry", cfg.OTLPEndpoint, logger)
+if err != nil {
+	logger.Error("failed to setup telemetry", slog.String("error", err.Error()))
+	os.Exit(1)
+}
+defer otelShutdown()
 
 // Database
 var db store.Store
-var err error
 if cfg.DevMode {
 logger.Info("using SQLite (dev mode)", slog.String("path", cfg.DatabaseURL))
 db, err = store.NewSQLiteStore(cfg.DatabaseURL)
