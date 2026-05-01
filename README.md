@@ -156,6 +156,8 @@ func main() {
 }
 ```
 
+> See [`examples/sdk/main.go`](examples/sdk/main.go) for a complete runnable example with error handling.
+
 ## REST API
 
 | Method | Path | Description |
