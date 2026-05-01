@@ -26,6 +26,15 @@ func NewPostgresStore(connStr string) (*PostgresStore, error) {
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
+
+	// Verify connectivity with a timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("pinging postgres: %w", err)
+	}
+
 	return &PostgresStore{db: db}, nil
 }
 
