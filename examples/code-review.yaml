@@ -1,0 +1,94 @@
+# AI-Powered Code Review Workflow
+# This workflow fetches a PR diff, runs AI analysis, gates on human approval,
+# then posts review comments.
+
+name: code-review
+version: "1.0"
+description: AI-powered code review pipeline with human-in-the-loop approval
+
+cost_budget: 5.00  # USD — total budget for one execution
+
+steps:
+  - id: fetch_diff
+    name: Fetch PR Diff
+    type: io
+    handler: github.fetch_diff
+    config:
+      repo: "{{repo}}"
+      pr_number: "{{pr_number}}"
+    timeout: 30s
+    retry_policy:
+      max_attempts: 3
+      initial_interval: 1s
+      max_interval: 10s
+      backoff_factor: 2.0
+
+  - id: analyze_security
+    name: Security Analysis
+    type: inference
+    handler: openai.chat
+    dependencies:
+      - fetch_diff
+    config:
+      model: gpt-4o
+      system_prompt: "You are a security auditor. Analyze the code diff for vulnerabilities."
+      temperature: 0.1
+    cost_model:
+      estimated_cost_usd: 0.08
+      max_cost_usd: 0.50
+      cost_per_token: 0.000005
+      model: gpt-4o
+    timeout: 120s
+
+  - id: analyze_quality
+    name: Code Quality Analysis
+    type: inference
+    handler: openai.chat
+    dependencies:
+      - fetch_diff
+    config:
+      model: gpt-4o-mini
+      system_prompt: "Review code quality: naming, structure, test coverage."
+      temperature: 0.2
+    cost_model:
+      estimated_cost_usd: 0.02
+      max_cost_usd: 0.10
+      cost_per_token: 0.0000005
+      model: gpt-4o-mini
+    timeout: 120s
+
+  - id: merge_analysis
+    name: Merge Analysis Results
+    type: cpu
+    handler: foundry.merge_json
+    dependencies:
+      - analyze_security
+      - analyze_quality
+    timeout: 5s
+
+  - id: human_review
+    name: Human Review Gate
+    type: human_approval
+    handler: approval.slack_gate
+    dependencies:
+      - merge_analysis
+    config:
+      channel: "#code-review"
+      mention: "@tech-lead"
+    timeout: 24h
+
+  - id: post_comments
+    name: Post Review Comments
+    type: io
+    handler: github.post_comments
+    dependencies:
+      - human_review
+    config:
+      repo: "{{repo}}"
+      pr_number: "{{pr_number}}"
+    timeout: 30s
+    retry_policy:
+      max_attempts: 2
+      initial_interval: 2s
+      max_interval: 10s
+      backoff_factor: 2.0

@@ -1,0 +1,153 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"github.com/foundry-ai/foundry/internal/cost"
+	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/store"
+)
+
+// Scheduler finds ready steps and dispatches them to worker pools.
+type Scheduler struct {
+	store   store.Store
+	tracker *cost.Tracker
+	logger  *slog.Logger
+	mu      sync.Mutex
+}
+
+// NewScheduler creates a new workflow scheduler.
+func NewScheduler(s store.Store, t *cost.Tracker, logger *slog.Logger) *Scheduler {
+	return &Scheduler{
+		store:   s,
+		tracker: t,
+		logger:  logger,
+	}
+}
+
+// ReadySteps finds steps whose dependencies are all completed.
+func (s *Scheduler) ReadySteps(workflow *model.Workflow, stepExecs []*model.StepExecution) []model.Step {
+	statusMap := make(map[string]model.StepStatus)
+	for _, se := range stepExecs {
+		statusMap[se.StepID] = se.Status
+	}
+
+	var ready []model.Step
+	for _, step := range workflow.Steps {
+		status, exists := statusMap[step.ID]
+		if exists && status != model.StepPending {
+			continue // already processed or in progress
+		}
+
+		allDepsCompleted := true
+		for _, dep := range step.Dependencies {
+			depStatus, ok := statusMap[dep]
+			if !ok || depStatus != model.StepCompleted {
+				allDepsCompleted = false
+				break
+			}
+		}
+
+		if allDepsCompleted {
+			ready = append(ready, step)
+		}
+	}
+	return ready
+}
+
+// LatencyClass returns the worker pool name for a step type.
+func LatencyClass(t model.StepType) string {
+	switch t {
+	case model.StepTypeInference:
+		return "inference"
+	case model.StepTypeIO:
+		return "io"
+	case model.StepTypeCPU:
+		return "cpu"
+	case model.StepTypeHumanApproval:
+		return "human_approval"
+	default:
+		return "default"
+	}
+}
+
+// ScheduleExecution initializes and starts scheduling a workflow execution.
+func (s *Scheduler) ScheduleExecution(ctx context.Context, exec *model.Execution, workflow *model.Workflow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Check cost budget before starting
+	if workflow.CostBudget > 0 {
+		s.tracker.SetBudget(exec.ID, workflow.CostBudget)
+	}
+
+	// Create step executions for all steps
+	for _, step := range workflow.Steps {
+		se := model.NewStepExecution(exec.ID, step.ID)
+		if err := s.store.CreateStepExecution(ctx, se); err != nil {
+			return fmt.Errorf("creating step execution for %s: %w", step.ID, err)
+		}
+	}
+
+	// Transition execution to running
+	if err := TransitionExecution(exec, model.ExecutionRunning); err != nil {
+		return err
+	}
+	return s.store.UpdateExecution(ctx, exec)
+}
+
+// Tick performs one scheduling cycle: finds ready steps and returns them
+// grouped by latency class.
+func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *model.Workflow) (map[string][]model.Step, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	stepExecs, err := s.store.ListStepExecutions(ctx, exec.ID)
+	if err != nil {
+		return nil, fmt.Errorf("listing step executions: %w", err)
+	}
+
+	// Check if execution is complete
+	allDone := true
+	anyFailed := false
+	for _, se := range stepExecs {
+		if !IsStepTerminal(se.Status) {
+			allDone = false
+		}
+		if se.Status == model.StepFailed {
+			anyFailed = true
+		}
+	}
+
+	if allDone {
+		if anyFailed {
+			_ = TransitionExecution(exec, model.ExecutionFailed)
+		} else {
+			_ = TransitionExecution(exec, model.ExecutionCompleted)
+		}
+		return nil, s.store.UpdateExecution(ctx, exec)
+	}
+
+	// Check cost budget
+	if workflow.CostBudget > 0 {
+		exceeded, _ := s.tracker.IsBudgetExceeded(exec.ID)
+		if exceeded {
+			s.logger.Warn("cost budget exceeded, suspending execution",
+				slog.String("execution_id", exec.ID))
+			_ = TransitionExecution(exec, model.ExecutionSuspended)
+			return nil, s.store.UpdateExecution(ctx, exec)
+		}
+	}
+
+	ready := s.ReadySteps(workflow, stepExecs)
+	dispatched := make(map[string][]model.Step)
+	for _, step := range ready {
+		class := LatencyClass(step.Type)
+		dispatched[class] = append(dispatched[class], step)
+	}
+
+	return dispatched, nil
+}

@@ -1,0 +1,179 @@
+package parser
+
+import (
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/google/uuid"
+	"gopkg.in/yaml.v3"
+)
+
+// rawWorkflow is the YAML-friendly representation before conversion.
+type rawWorkflow struct {
+	Name        string    `yaml:"name"`
+	Version     string    `yaml:"version"`
+	Description string    `yaml:"description,omitempty"`
+	CostBudget  float64   `yaml:"cost_budget,omitempty"`
+	Steps       []rawStep `yaml:"steps"`
+}
+
+type rawStep struct {
+	ID           string                 `yaml:"id"`
+	Name         string                 `yaml:"name"`
+	Type         string                 `yaml:"type"`
+	Handler      string                 `yaml:"handler"`
+	Dependencies []string               `yaml:"dependencies,omitempty"`
+	Config       map[string]interface{} `yaml:"config,omitempty"`
+	Timeout      string                 `yaml:"timeout,omitempty"`
+	CostModel    *rawCostModel          `yaml:"cost_model,omitempty"`
+	RetryPolicy  *rawRetryPolicy        `yaml:"retry_policy,omitempty"`
+}
+
+type rawCostModel struct {
+	EstimatedCostUSD float64 `yaml:"estimated_cost_usd"`
+	MaxCostUSD       float64 `yaml:"max_cost_usd"`
+	CostPerToken     float64 `yaml:"cost_per_token,omitempty"`
+	Model            string  `yaml:"model,omitempty"`
+}
+
+type rawRetryPolicy struct {
+	MaxAttempts     int    `yaml:"max_attempts"`
+	InitialInterval string `yaml:"initial_interval"`
+	MaxInterval     string `yaml:"max_interval"`
+	BackoffFactor   float64 `yaml:"backoff_factor"`
+}
+
+// ParseFile reads and parses a YAML workflow definition file.
+func ParseFile(path string) (*model.Workflow, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading workflow file: %w", err)
+	}
+	return Parse(data)
+}
+
+// Parse parses a YAML workflow definition from bytes.
+func Parse(data []byte) (*model.Workflow, error) {
+	var raw rawWorkflow
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("parsing YAML: %w", err)
+	}
+	return convert(raw)
+}
+
+func convert(raw rawWorkflow) (*model.Workflow, error) {
+	if raw.Name == "" {
+		return nil, fmt.Errorf("workflow name is required")
+	}
+	if len(raw.Steps) == 0 {
+		return nil, fmt.Errorf("workflow must have at least one step")
+	}
+
+	steps := make([]model.Step, 0, len(raw.Steps))
+	stepIDs := make(map[string]bool)
+
+	for _, rs := range raw.Steps {
+		if rs.ID == "" {
+			return nil, fmt.Errorf("step id is required")
+		}
+		if stepIDs[rs.ID] {
+			return nil, fmt.Errorf("duplicate step id: %s", rs.ID)
+		}
+		stepIDs[rs.ID] = true
+
+		stepType, err := parseStepType(rs.Type)
+		if err != nil {
+			return nil, fmt.Errorf("step %s: %w", rs.ID, err)
+		}
+
+		step := model.Step{
+			ID:           rs.ID,
+			Name:         rs.Name,
+			Type:         stepType,
+			Handler:      rs.Handler,
+			Dependencies: rs.Dependencies,
+			Config:       rs.Config,
+		}
+
+		if rs.Timeout != "" {
+			d, err := time.ParseDuration(rs.Timeout)
+			if err != nil {
+				return nil, fmt.Errorf("step %s: invalid timeout %q: %w", rs.ID, rs.Timeout, err)
+			}
+			step.Timeout = d
+		}
+
+		if rs.CostModel != nil {
+			step.CostModel = &model.CostModel{
+				EstimatedCostUSD: rs.CostModel.EstimatedCostUSD,
+				MaxCostUSD:       rs.CostModel.MaxCostUSD,
+				CostPerToken:     rs.CostModel.CostPerToken,
+				Model:            rs.CostModel.Model,
+			}
+		}
+
+		if rs.RetryPolicy != nil {
+			rp, err := parseRetryPolicy(rs.RetryPolicy)
+			if err != nil {
+				return nil, fmt.Errorf("step %s: %w", rs.ID, err)
+			}
+			step.RetryPolicy = rp
+		}
+
+		steps = append(steps, step)
+	}
+
+	// Validate dependencies reference existing steps
+	for _, s := range steps {
+		for _, dep := range s.Dependencies {
+			if !stepIDs[dep] {
+				return nil, fmt.Errorf("step %s depends on unknown step %s", s.ID, dep)
+			}
+		}
+	}
+
+	now := time.Now().UTC()
+	return &model.Workflow{
+		ID:          uuid.New().String(),
+		Name:        raw.Name,
+		Version:     raw.Version,
+		Description: raw.Description,
+		Steps:       steps,
+		CostBudget:  raw.CostBudget,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}, nil
+}
+
+func parseStepType(s string) (model.StepType, error) {
+	switch model.StepType(s) {
+	case model.StepTypeInference, model.StepTypeIO, model.StepTypeCPU, model.StepTypeHumanApproval:
+		return model.StepType(s), nil
+	default:
+		return "", fmt.Errorf("unknown step type: %s", s)
+	}
+}
+
+func parseRetryPolicy(raw *rawRetryPolicy) (*model.RetryPolicy, error) {
+	rp := &model.RetryPolicy{
+		MaxAttempts:   raw.MaxAttempts,
+		BackoffFactor: raw.BackoffFactor,
+	}
+	if raw.InitialInterval != "" {
+		d, err := time.ParseDuration(raw.InitialInterval)
+		if err != nil {
+			return nil, fmt.Errorf("invalid initial_interval: %w", err)
+		}
+		rp.InitialInterval = d
+	}
+	if raw.MaxInterval != "" {
+		d, err := time.ParseDuration(raw.MaxInterval)
+		if err != nil {
+			return nil, fmt.Errorf("invalid max_interval: %w", err)
+		}
+		rp.MaxInterval = d
+	}
+	return rp, nil
+}

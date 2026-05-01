@@ -1,0 +1,145 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/foundry-ai/foundry/internal/cost"
+	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/store"
+)
+
+// StepHandler is the function signature for step execution handlers.
+type StepHandler func(ctx context.Context, step model.Step, input []byte) (output []byte, costUSD float64, err error)
+
+// Executor runs individual steps with retries, cost tracking, and suspend/resume.
+type Executor struct {
+	store    store.Store
+	tracker  *cost.Tracker
+	handlers map[string]StepHandler
+	logger   *slog.Logger
+}
+
+// NewExecutor creates a step executor.
+func NewExecutor(s store.Store, t *cost.Tracker, logger *slog.Logger) *Executor {
+	return &Executor{
+		store:    s,
+		tracker:  t,
+		handlers: make(map[string]StepHandler),
+		logger:   logger,
+	}
+}
+
+// RegisterHandler registers a handler for a given handler name.
+func (e *Executor) RegisterHandler(name string, h StepHandler) {
+	e.handlers[name] = h
+}
+
+// Execute runs a step, handling retries and cost tracking.
+func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step model.Step, se *model.StepExecution) error {
+	handler, ok := e.handlers[step.Handler]
+	if !ok {
+		handler = defaultHandler
+	}
+
+	// Apply timeout if configured
+	if step.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, step.Timeout)
+		defer cancel()
+	}
+
+	// Transition to running
+	if err := TransitionStep(se, model.StepReady); err != nil {
+		return fmt.Errorf("transitioning to ready: %w", err)
+	}
+	if err := TransitionStep(se, model.StepRunning); err != nil {
+		return fmt.Errorf("transitioning to running: %w", err)
+	}
+	if err := e.store.UpdateStepExecution(ctx, se); err != nil {
+		return fmt.Errorf("updating step execution: %w", err)
+	}
+
+	// Determine max attempts
+	maxAttempts := 1
+	if step.RetryPolicy != nil {
+		maxAttempts = step.RetryPolicy.MaxAttempts
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		se.Attempt = attempt
+
+		// Check budget before executing
+		if exec.CostBudget > 0 {
+			exceeded, _ := e.tracker.IsBudgetExceeded(exec.ID)
+			if exceeded {
+				e.logger.Warn("budget exceeded, suspending step",
+					slog.String("step_id", step.ID))
+				_ = TransitionStep(se, model.StepSuspended)
+				return e.store.UpdateStepExecution(ctx, se)
+			}
+		}
+
+		output, stepCost, err := handler(ctx, step, se.Input)
+		if err == nil {
+			se.Output = output
+			se.ActualCost = stepCost
+			e.tracker.RecordCost(exec.ID, step.ID, stepCost)
+			_ = TransitionStep(se, model.StepCompleted)
+			return e.store.UpdateStepExecution(ctx, se)
+		}
+
+		lastErr = err
+		e.logger.Warn("step attempt failed",
+			slog.String("step_id", step.ID),
+			slog.Int("attempt", attempt),
+			slog.String("error", err.Error()))
+
+		if attempt < maxAttempts {
+			// Backoff before retry
+			if step.RetryPolicy != nil {
+				backoff := step.RetryPolicy.InitialInterval
+				for i := 1; i < attempt; i++ {
+					backoff = time.Duration(float64(backoff) * step.RetryPolicy.BackoffFactor)
+					if backoff > step.RetryPolicy.MaxInterval {
+						backoff = step.RetryPolicy.MaxInterval
+					}
+				}
+				select {
+				case <-time.After(backoff):
+				case <-ctx.Done():
+					se.ErrorMessage = ctx.Err().Error()
+					_ = TransitionStep(se, model.StepFailed)
+					return e.store.UpdateStepExecution(ctx, se)
+				}
+			}
+		}
+	}
+
+	se.ErrorMessage = lastErr.Error()
+	_ = TransitionStep(se, model.StepFailed)
+	return e.store.UpdateStepExecution(ctx, se)
+}
+
+// SuspendStep suspends a running step (e.g., for human approval).
+func (e *Executor) SuspendStep(ctx context.Context, se *model.StepExecution) error {
+	if err := TransitionStep(se, model.StepSuspended); err != nil {
+		return err
+	}
+	return e.store.UpdateStepExecution(ctx, se)
+}
+
+// ResumeStep resumes a suspended step.
+func (e *Executor) ResumeStep(ctx context.Context, se *model.StepExecution) error {
+	if err := TransitionStep(se, model.StepRunning); err != nil {
+		return err
+	}
+	return e.store.UpdateStepExecution(ctx, se)
+}
+
+func defaultHandler(_ context.Context, step model.Step, _ []byte) ([]byte, float64, error) {
+	return []byte(fmt.Sprintf(`{"handler":"%s","status":"completed"}`, step.Handler)), 0, nil
+}

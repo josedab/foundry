@@ -1,0 +1,46 @@
+services:
+  foundry:
+    build: .
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      - FOUNDRY_DATABASE_URL=postgres://foundry:foundry@postgres:5432/foundry?sslmode=disable
+      - FOUNDRY_LOG_LEVEL=info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  foundry-dev:
+    build: .
+    command: ["--dev"]
+    ports:
+      - "8081:8080"
+      - "9091:9090"
+    volumes:
+      - foundry-dev-data:/data
+    environment:
+      - FOUNDRY_DATABASE_URL=/data/foundry.db
+    profiles:
+      - dev
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: foundry
+      POSTGRES_PASSWORD: foundry
+      POSTGRES_DB: foundry
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foundry"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  foundry-dev-data:
