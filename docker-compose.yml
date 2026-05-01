@@ -19,8 +19,8 @@ services:
       POSTGRES_USER: foundry
       POSTGRES_PASSWORD: foundry
       POSTGRES_DB: foundry
-    ports:
-      - "5432:5432"
+    # Port not exposed externally; access only via Docker network.
+    # Override POSTGRES_PASSWORD in production via .env or secrets manager.
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
