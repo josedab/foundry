@@ -1,0 +1,96 @@
+# Customer Support Agent Workflow
+# Classifies incoming tickets, retrieves knowledge base context,
+# drafts a response, and optionally escalates to a human agent.
+
+name: customer-support
+version: "1.0"
+description: AI-powered customer support agent with escalation
+
+cost_budget: 2.00
+
+steps:
+  - id: classify_ticket
+    name: Classify Support Ticket
+    type: inference
+    handler: openai.chat
+    config:
+      model: gpt-4o-mini
+      system_prompt: "Classify the support ticket into: billing, technical, account, general. Output JSON with category and urgency (low/medium/high)."
+      temperature: 0.1
+    cost_model:
+      estimated_cost_usd: 0.01
+      max_cost_usd: 0.05
+      cost_per_token: 0.0000005
+      model: gpt-4o-mini
+    timeout: 30s
+
+  - id: search_kb
+    name: Search Knowledge Base
+    type: io
+    handler: knowledge_base.search
+    dependencies:
+      - classify_ticket
+    config:
+      index: support-docs
+      top_k: 5
+    timeout: 15s
+    retry_policy:
+      max_attempts: 2
+      initial_interval: 1s
+      max_interval: 5s
+      backoff_factor: 2.0
+
+  - id: draft_response
+    name: Draft Response
+    type: inference
+    handler: openai.chat
+    dependencies:
+      - classify_ticket
+      - search_kb
+    config:
+      model: gpt-4o
+      system_prompt: "Using the knowledge base context and ticket classification, draft a helpful customer response."
+      temperature: 0.3
+    cost_model:
+      estimated_cost_usd: 0.05
+      max_cost_usd: 0.20
+      cost_per_token: 0.000005
+      model: gpt-4o
+    timeout: 60s
+
+  - id: escalation_check
+    name: Check Escalation Need
+    type: cpu
+    handler: foundry.evaluate_condition
+    dependencies:
+      - classify_ticket
+    config:
+      expression: "classify_ticket.urgency == 'high'"
+    timeout: 5s
+
+  - id: human_review
+    name: Human Agent Review
+    type: human_approval
+    handler: approval.slack_gate
+    dependencies:
+      - draft_response
+      - escalation_check
+    config:
+      channel: "#support-escalations"
+      mention: "@support-lead"
+    timeout: 4h
+
+  - id: send_response
+    name: Send Response to Customer
+    type: io
+    handler: email.send
+    dependencies:
+      - human_review
+    config:
+      template: support-reply
+    timeout: 30s
+    retry_policy:
+      max_attempts: 3
+      initial_interval: 2s
+      max_interval: 15s
+      backoff_factor: 2.0

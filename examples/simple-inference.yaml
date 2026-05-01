@@ -1,0 +1,31 @@
+# Simple Inference Workflow
+# A minimal workflow that runs a single LLM inference step.
+# Useful as a starting point or for testing.
+
+name: simple-inference
+version: "1.0"
+description: Single-step LLM inference workflow
+
+cost_budget: 1.00
+
+steps:
+  - id: generate
+    name: Generate Response
+    type: inference
+    handler: openai.chat
+    config:
+      model: gpt-4o-mini
+      system_prompt: "You are a helpful assistant. Answer the user's question concisely."
+      temperature: 0.7
+      max_tokens: 512
+    cost_model:
+      estimated_cost_usd: 0.01
+      max_cost_usd: 0.10
+      cost_per_token: 0.0000005
+      model: gpt-4o-mini
+    timeout: 30s
+    retry_policy:
+      max_attempts: 2
+      initial_interval: 1s
+      max_interval: 5s
+      backoff_factor: 2.0

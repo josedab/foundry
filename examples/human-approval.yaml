@@ -1,0 +1,81 @@
+# Human Approval Workflow
+# Demonstrates a human-in-the-loop pattern where an AI generates content
+# that must be reviewed and approved by a human before publishing.
+
+name: human-approval
+version: "1.0"
+description: Content generation with mandatory human approval gate
+
+cost_budget: 3.00
+
+steps:
+  - id: research
+    name: Research Topic
+    type: io
+    handler: web.search
+    config:
+      query: "{{topic}}"
+      max_results: 10
+    timeout: 30s
+    retry_policy:
+      max_attempts: 3
+      initial_interval: 1s
+      max_interval: 10s
+      backoff_factor: 2.0
+
+  - id: generate_draft
+    name: Generate Draft Content
+    type: inference
+    handler: openai.chat
+    dependencies:
+      - research
+    config:
+      model: gpt-4o
+      system_prompt: "Write a well-researched article based on the provided research materials. Include citations."
+      temperature: 0.5
+    cost_model:
+      estimated_cost_usd: 0.10
+      max_cost_usd: 0.50
+      cost_per_token: 0.000005
+      model: gpt-4o
+    timeout: 120s
+
+  - id: quality_check
+    name: Automated Quality Check
+    type: cpu
+    handler: foundry.quality_score
+    dependencies:
+      - generate_draft
+    config:
+      min_word_count: 200
+      check_citations: true
+    timeout: 10s
+
+  - id: human_approval
+    name: Editorial Review
+    type: human_approval
+    handler: approval.email_gate
+    dependencies:
+      - generate_draft
+      - quality_check
+    config:
+      reviewers:
+        - editor@example.com
+      instructions: "Review the generated content for accuracy and tone."
+    timeout: 48h
+
+  - id: publish
+    name: Publish Content
+    type: io
+    handler: cms.publish
+    dependencies:
+      - human_approval
+    config:
+      platform: blog
+      status: published
+    timeout: 30s
+    retry_policy:
+      max_attempts: 2
+      initial_interval: 2s
+      max_interval: 10s
+      backoff_factor: 2.0
