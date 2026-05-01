@@ -125,9 +125,9 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 	if allDone {
 		if anyFailed {
 			if err := TransitionExecution(exec, model.ExecutionFailed); err != nil {
-			s.logger.Error("failed to transition execution to failed",
-				slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
-		}
+				s.logger.Error("failed to transition execution to failed",
+					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+			}
 		} else {
 			if err := TransitionExecution(exec, model.ExecutionCompleted); err != nil {
 				s.logger.Error("failed to transition execution to completed",
