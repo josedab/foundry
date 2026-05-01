@@ -150,4 +150,5 @@ func (t *Tracker) Reset(executionID string) {
 	defer t.mu.Unlock()
 	delete(t.costs, executionID)
 	delete(t.budgets, executionID)
+	delete(t.lastTouch, executionID)
 }
