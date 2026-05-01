@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -44,6 +46,9 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 
 	// Routes
 	r.Route("/api/v1", func(r chi.Router) {
+		// Request context deadline
+		r.Use(requestTimeout(30 * time.Second))
+
 		// API key authentication (when FOUNDRY_API_KEY is set)
 		if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
 			r.Use(apiKeyAuth(apiKey))
@@ -266,6 +271,17 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+// requestTimeout sets a deadline on the request context.
+func requestTimeout(d time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), d)
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // corsMiddleware adds CORS headers. Allowed origins are configured via
