@@ -63,12 +63,18 @@ func Parse(data []byte) (*model.Workflow, error) {
 	return convert(raw)
 }
 
+// maxSteps is the maximum number of steps allowed in a workflow.
+const maxSteps = 1000
+
 func convert(raw rawWorkflow) (*model.Workflow, error) {
 	if raw.Name == "" {
 		return nil, fmt.Errorf("workflow name is required")
 	}
 	if len(raw.Steps) == 0 {
 		return nil, fmt.Errorf("workflow must have at least one step")
+	}
+	if len(raw.Steps) > maxSteps {
+		return nil, fmt.Errorf("workflow exceeds maximum step count (%d > %d)", len(raw.Steps), maxSteps)
 	}
 
 	steps := make([]model.Step, 0, len(raw.Steps))
