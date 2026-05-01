@@ -12,7 +12,7 @@ Foundry introduces **declarative capability graphs** — a fundamentally differe
 | | Foundry | Temporal |
 |---|---|---|
 | **Programming Model** | Declarative capability graphs | Imperative code-as-workflow |
-| **Agent Primitives** | Native `model_call`, `tool_call`, HITL gates | Requires custom activity wrappers |
+| **Agent Primitives** | Native `inference`, `io`, `human_approval` steps | Requires custom activity wrappers |
 | **Scheduling** | Latency-aware (inference/IO/CPU pools) | Uniform task queue (FIFO) |
 | **Cost Management** | Per-workflow budgets with auto model routing | No cost awareness |
 | **Deployment** | Single binary (Go), Apache 2.0 | Multi-service cluster |
@@ -79,40 +79,47 @@ docker compose up -d
 ```yaml
 name: customer-support-agent
 version: "1.0"
-cost_budget:
-  max_usd: 0.50
-  on_exceed: terminate
-timeout: 30s
+cost_budget: 0.50
 
 steps:
   - id: classify
-    type: model_call
-    model: gpt-4o-mini
-    prompt_template: "Classify this ticket: {input.text}"
-    outputs: [category, confidence]
+    name: Classify Ticket
+    type: inference
+    handler: openai.chat
+    config:
+      model: gpt-4o-mini
+      system_prompt: "Classify this ticket: {input.text}"
 
   - id: retrieve
-    type: tool_call
-    tool: knowledge_base_search
-    inputs:
+    name: Knowledge Base Search
+    type: io
+    handler: knowledge_base.search
+    config:
       query: "{classify.category}"
-    depends_on: [classify]
+    dependencies:
+      - classify
 
   - id: check_escalation
-    type: condition
-    expression: "classify.confidence < 0.7"
-    depends_on: [classify]
+    name: Check Escalation
+    type: cpu
+    handler: rules.evaluate
+    config:
+      expression: "classify.confidence < 0.7"
+    dependencies:
+      - classify
 
   - id: generate_response
-    type: model_call
-    model: gpt-4o
-    model_fallback: gpt-4o-mini
-    prompt_template: |
-      Context: {retrieve.results}
-      Ticket: {input.text}
-      Generate a helpful response.
-    depends_on: [retrieve]
-    condition: "check_escalation.result == false"
+    name: Generate Response
+    type: inference
+    handler: openai.chat
+    dependencies:
+      - retrieve
+    config:
+      model: gpt-4o
+      system_prompt: |
+        Context: {retrieve.results}
+        Ticket: {input.text}
+        Generate a helpful response.
 ```
 
 ### Go SDK (Programmatic)
@@ -165,6 +172,7 @@ func main() {
 | `POST` | `/api/v1/workflows` | Create workflow definition |
 | `GET` | `/api/v1/workflows` | List workflows |
 | `GET` | `/api/v1/workflows/{id}` | Get workflow |
+| `DELETE` | `/api/v1/workflows/{id}` | Delete workflow |
 | `POST` | `/api/v1/workflows/{id}/run` | Start execution |
 | `GET` | `/api/v1/executions` | List executions |
 | `GET` | `/api/v1/executions/{id}` | Get execution with steps |
@@ -181,7 +189,7 @@ func main() {
 # Create workflow
 curl -s -X POST http://localhost:8080/api/v1/workflows \
   -H "Content-Type: application/json" \
-  -d '{"definition": "name: hello\nversion: \"1.0\"\nsteps:\n  - id: greet\n    type: model_call\n    model: gpt-4o\n    prompt_template: \"Say hello\""}'
+  -d '{"definition": "name: hello\nversion: \"1.0\"\nsteps:\n  - id: greet\n    type: inference\n    handler: openai.chat\n    config:\n      model: gpt-4o\n      system_prompt: \"Say hello\""}'
 
 # Run workflow (use the returned ID)
 curl -s -X POST http://localhost:8080/api/v1/workflows/<ID>/run \
@@ -196,11 +204,10 @@ curl -s http://localhost:8080/api/v1/executions/<EXEC_ID>
 
 | Type | Description | Key Fields |
 |------|-------------|------------|
-| `model_call` | LLM/model inference | `model`, `prompt_template`, `model_fallback`, `outputs` |
-| `tool_call` | External tool invocation | `tool`, `inputs`, `resource_class` |
-| `human_in_the_loop` | Wait for human input | `prompt`, `timeout`, `default_action` |
-| `condition` | Conditional branching | `expression` |
-| `agent_loop` | Iterative agent loop | `max_iterations`, `exit_condition`, `steps` |
+| `inference` | LLM/model inference | `handler`, `config` (model, system_prompt, temperature) |
+| `io` | External I/O (APIs, databases) | `handler`, `config` |
+| `cpu` | Local computation / conditional logic | `handler`, `config` (expression) |
+| `human_approval` | Wait for human approval | `handler`, `config` (prompt), `timeout` |
 
 ## Configuration
 
@@ -210,18 +217,23 @@ All configuration is via environment variables:
 |----------|---------|-------------|
 | `FOUNDRY_DEV_MODE` | `true` | Use SQLite (dev) vs PostgreSQL (prod) |
 | `FOUNDRY_HTTP_PORT` | `8080` | REST API port |
+| `FOUNDRY_GRPC_PORT` | `9090` | gRPC API port |
 | `FOUNDRY_DATABASE_URL` | `foundry.db` | SQLite path or PostgreSQL URL |
 | `FOUNDRY_LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `FOUNDRY_SHUTDOWN_TIMEOUT` | `30s` | Graceful shutdown timeout |
 | `FOUNDRY_INFERENCE_WORKERS` | `2` | Inference worker pool size |
 | `FOUNDRY_IO_WORKERS` | `4` | IO worker pool size |
 | `FOUNDRY_CPU_WORKERS` | `2` | CPU worker pool size |
+| `FOUNDRY_HUMAN_APPROVAL_WORKERS` | `1` | Human approval worker pool size |
+| `FOUNDRY_API_KEY` | _(unset)_ | API key for Bearer token authentication |
+| `FOUNDRY_CORS_ORIGINS` | _(unset)_ | Comma-separated allowed CORS origins |
+| `FOUNDRY_OTLP_ENDPOINT` | _(unset)_ | OpenTelemetry collector endpoint |
 
 ## Observability
 
 - **Prometheus metrics** at `/metrics` — workflow counts, step durations, cost tracking, worker pool stats
 - **Structured JSON logging** via `log/slog` — all logs include trace context
-- **Health check** at `/api/v1/health` and `/healthz`
+- **Health check** at `/api/v1/health` (detailed) and `/healthz` (heartbeat)
 - **OpenTelemetry** — configured via `FOUNDRY_OTLP_ENDPOINT`
 
 ## Project Structure
