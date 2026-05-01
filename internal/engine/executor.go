@@ -118,7 +118,8 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			slog.String("error", err.Error()))
 
 		if attempt < maxAttempts {
-			// Backoff before retry
+			// Exponential backoff: backoff = InitialInterval * BackoffFactor^(attempt-1),
+			// capped at MaxInterval. The select allows context cancellation during the wait.
 			if step.RetryPolicy != nil {
 				backoff := step.RetryPolicy.InitialInterval
 				for i := 1; i < attempt; i++ {
