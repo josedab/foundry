@@ -149,6 +149,18 @@ func main() {
                 Tool("knowledge_base_search").
                 Input("query", "{classify.category}").
                 DependsOn("classify"),
+        ).
+        AddStep(
+            sdk.NewCondition("check_escalation").
+                Expression("classify.confidence < 0.7").
+                DependsOn("classify"),
+        ).
+        AddStep(
+            sdk.NewHumanGate("manager_review").
+                Prompt("Review escalated ticket: {input.text}").
+                Timeout("1h").
+                When("check_escalation.result == true").
+                DependsOn("check_escalation"),
         )
 
     // Deploy and run
