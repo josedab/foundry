@@ -36,16 +36,35 @@ func TestBuildSimpleGraph(t *testing.T) {
 	}
 }
 
-func TestCycleDetection(t *testing.T) {
-	wf := makeWorkflow([]model.Step{
-		{ID: "a", Type: model.StepTypeInference, Dependencies: []string{"c"}},
-		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
-		{ID: "c", Type: model.StepTypeCPU, Dependencies: []string{"b"}},
-	})
+func TestBuildFromWorkflow_Errors(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []model.Step
+	}{
+		{
+			name: "cycle detection",
+			steps: []model.Step{
+				{ID: "a", Type: model.StepTypeInference, Dependencies: []string{"c"}},
+				{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
+				{ID: "c", Type: model.StepTypeCPU, Dependencies: []string{"b"}},
+			},
+		},
+		{
+			name: "unknown dependency",
+			steps: []model.Step{
+				{ID: "a", Type: model.StepTypeInference, Dependencies: []string{"nonexistent"}},
+			},
+		},
+	}
 
-	_, err := BuildFromWorkflow(wf)
-	if err == nil {
-		t.Error("expected cycle detection error")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := makeWorkflow(tt.steps)
+			_, err := BuildFromWorkflow(wf)
+			if err == nil {
+				t.Errorf("expected error for %s", tt.name)
+			}
+		})
 	}
 }
 
@@ -138,17 +157,6 @@ func TestIsComplete(t *testing.T) {
 	g.Nodes["b"].SetStatus(model.StepCompleted)
 	if !g.IsComplete() {
 		t.Error("graph should be complete")
-	}
-}
-
-func TestUnknownDependency(t *testing.T) {
-	wf := makeWorkflow([]model.Step{
-		{ID: "a", Type: model.StepTypeInference, Dependencies: []string{"nonexistent"}},
-	})
-
-	_, err := BuildFromWorkflow(wf)
-	if err == nil {
-		t.Error("expected error for unknown dependency")
 	}
 }
 
