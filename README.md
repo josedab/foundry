@@ -1,4 +1,5 @@
 ![CI](https://github.com/foundry-ai/foundry/actions/workflows/ci.yml/badge.svg)
+[![codecov](https://codecov.io/gh/foundry-ai/foundry/branch/main/graph/badge.svg)](https://codecov.io/gh/foundry-ai/foundry)
 
 # Foundry
 
@@ -262,6 +263,65 @@ make lint
 
 # Clean build artifacts
 make clean
+```
+
+## Troubleshooting
+
+### Port already in use
+
+```bash
+# Find and kill the process using port 8080
+lsof -i :8080
+kill -9 <PID>
+# Or start Foundry on a different port
+FOUNDRY_HTTP_PORT=8081 ./bin/foundry
+```
+
+### Missing `air` for hot reload
+
+If `make dev` fails with "air: command not found":
+
+```bash
+go install github.com/air-verse/air@latest
+# Ensure $GOPATH/bin (usually ~/go/bin) is in your PATH
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+### SQLite build errors (CGO)
+
+SQLite requires CGO. If you see `cgo: C compiler not found`:
+
+```bash
+# macOS
+xcode-select --install
+
+# Ubuntu/Debian
+sudo apt-get install build-essential
+
+# Verify CGO is enabled
+go env CGO_ENABLED  # should print "1"
+```
+
+### golangci-lint not found
+
+```bash
+# Install golangci-lint
+go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+# Or use brew on macOS
+brew install golangci-lint
+```
+
+### Docker Compose fails to start
+
+```bash
+# Check container logs
+make docker-logs
+
+# Restart all containers
+make docker-restart
+
+# Ensure Docker daemon is running
+docker info
 ```
 
 ## License
