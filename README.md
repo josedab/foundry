@@ -183,10 +183,13 @@ func main() {
 |--------|------|-------------|
 | `POST` | `/api/v1/workflows` | Create workflow definition |
 | `GET` | `/api/v1/workflows` | List workflows |
+| | | Query: `?limit=<n>&offset=<n>` pagination (max 100) |
 | `GET` | `/api/v1/workflows/{id}` | Get workflow |
 | `DELETE` | `/api/v1/workflows/{id}` | Delete workflow |
 | `POST` | `/api/v1/workflows/{id}/run` | Start execution |
 | `GET` | `/api/v1/executions` | List executions |
+| | | Query: `?workflow_id=<id>` filter by workflow |
+| | | Query: `?limit=<n>&offset=<n>` pagination (max 100) |
 | `GET` | `/api/v1/executions/{id}` | Get execution with steps |
 | `POST` | `/api/v1/executions/{id}/cancel` | Cancel execution |
 | `POST` | `/api/v1/executions/{id}/suspend` | Suspend execution |
@@ -194,6 +197,27 @@ func main() {
 | `GET` | `/api/v1/health` | Health check |
 | `GET` | `/api/v1/stats` | Worker pool stats |
 | `GET` | `/metrics` | Prometheus metrics |
+
+### Error Responses
+
+All error responses return JSON with the following format:
+
+```json
+{
+  "error": "description of the error",
+  "code": "Bad Request",
+  "request_id": "optional-request-id"
+}
+```
+
+| Status Code | Meaning | Example Cause |
+|-------------|---------|---------------|
+| `400` | Bad Request | Invalid JSON body, malformed UUID, invalid YAML workflow definition |
+| `401` | Unauthorized | Missing or invalid `Authorization: Bearer <key>` when `FOUNDRY_API_KEY` is set |
+| `404` | Not Found | Workflow or execution ID does not exist |
+| `415` | Unsupported Media Type | Request `Content-Type` is not `application/json` |
+| `500` | Internal Server Error | Database or internal failure |
+| `503` | Service Unavailable | Health check failed (database unreachable) |
 
 ### Example: Create & Run
 
@@ -211,6 +235,47 @@ curl -s -X POST http://localhost:8080/api/v1/workflows/<ID>/run \
 # Check status
 curl -s http://localhost:8080/api/v1/executions/<EXEC_ID>
 ```
+
+<details>
+<summary>Sample Responses</summary>
+
+**Create Workflow** (`POST /api/v1/workflows` → `201 Created`):
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "name": "hello",
+  "version": "1.0",
+  "steps": [
+    {
+      "id": "greet",
+      "type": "inference",
+      "handler": "openai.chat",
+      "config": {"model": "gpt-4o", "system_prompt": "Say hello"}
+    }
+  ],
+  "cost_budget": 0,
+  "created_at": "2025-01-15T10:30:00Z",
+  "updated_at": "2025-01-15T10:30:00Z"
+}
+```
+
+**Get Execution** (`GET /api/v1/executions/{id}` → `200 OK`):
+
+```json
+{
+  "id": "f9e8d7c6-b5a4-3210-fedc-ba0987654321",
+  "workflow_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "status": "completed",
+  "total_cost": 0.003,
+  "cost_budget": 0.50,
+  "input": {"name": "world"},
+  "created_at": "2025-01-15T10:31:00Z",
+  "updated_at": "2025-01-15T10:31:05Z"
+}
+```
+
+</details>
 
 ## Step Types
 
@@ -271,6 +336,8 @@ foundry/
 ├── Makefile
 └── go.mod
 ```
+
+> **Deep dive:** See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle, state machines, and sequence diagrams.
 
 ## Development
 
