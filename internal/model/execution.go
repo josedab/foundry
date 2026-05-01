@@ -122,7 +122,10 @@ func NewStepExecution(executionID, stepID string) *StepExecution {
 	}
 }
 
-// ValidExecutionTransitions defines allowed state transitions.
+// ValidExecutionTransitions maps each ExecutionStatus to the set of statuses it may
+// transition to. Terminal states (completed, failed, cancelled) have no outgoing
+// transitions. The scheduler and executor use this map to guard all state changes;
+// any transition not listed here is rejected by Execution.Transition.
 var ValidExecutionTransitions = map[ExecutionStatus][]ExecutionStatus{
 	ExecutionPending:   {ExecutionRunning, ExecutionCancelled},
 	ExecutionRunning:   {ExecutionSuspended, ExecutionCompleted, ExecutionFailed, ExecutionCancelled},
@@ -132,7 +135,10 @@ var ValidExecutionTransitions = map[ExecutionStatus][]ExecutionStatus{
 	ExecutionCancelled: {},
 }
 
-// ValidStepTransitions defines allowed step state transitions.
+// ValidStepTransitions maps each StepStatus to the set of statuses it may
+// transition to. Failed steps may return to ready (for retry). Terminal states
+// (completed, skipped, cancelled) have no outgoing transitions. The executor
+// uses this map to guard all step state changes via StepExecution.TransitionStep.
 var ValidStepTransitions = map[StepStatus][]StepStatus{
 	StepPending:   {StepReady, StepSkipped, StepCancelled},
 	StepReady:     {StepRunning, StepCancelled},
