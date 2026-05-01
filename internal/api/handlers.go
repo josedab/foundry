@@ -13,7 +13,6 @@ import (
 	"github.com/foundry-ai/foundry/internal/parser"
 	"github.com/foundry-ai/foundry/internal/store"
 	"github.com/foundry-ai/foundry/internal/worker"
-	"github.com/google/uuid"
 )
 
 // Handlers provides the core service layer used by both REST and gRPC servers.
@@ -181,6 +180,3 @@ return map[string]interface{}{
 "executions": len(h.executions),
 }
 }
-
-// compile-time check: uuid is used
-var _ = uuid.New
