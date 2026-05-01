@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 )
 
 // Worker dequeues tasks from its pool and executes them.
@@ -37,6 +38,9 @@ func (w *Worker) Run(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+// maxTaskTimeout is the maximum time a task handler is allowed to run.
+const maxTaskTimeout = 30 * time.Minute
+
 func (w *Worker) execute(ctx context.Context, task *Task) {
 	w.logger.Debug("executing task",
 		slog.String("pool", w.pool.Name),
@@ -45,7 +49,9 @@ func (w *Worker) execute(ctx context.Context, task *Task) {
 		slog.String("execution_id", task.ExecutionID))
 
 	if task.Handler != nil {
-		if err := task.Handler(ctx, task); err != nil {
+		taskCtx, cancel := context.WithTimeout(ctx, maxTaskTimeout)
+		defer cancel()
+		if err := task.Handler(taskCtx, task); err != nil {
 			w.logger.Error("task execution failed",
 				slog.String("step_id", task.Step.ID),
 				slog.String("error", err.Error()))
