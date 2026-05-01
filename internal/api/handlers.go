@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/engine"
@@ -79,9 +78,9 @@ return nil, fmt.Errorf("workflow %s not found", workflowID)
 }
 
 exec := model.NewExecution(wf.ID, wf.CostBudget, input)
-now := time.Now().UTC()
-exec.StartedAt = &now
-exec.Status = model.ExecutionRunning
+if err := exec.Transition(model.ExecutionRunning); err != nil {
+return nil, fmt.Errorf("transitioning execution to running: %w", err)
+}
 
 if err := h.store.CreateExecution(ctx, exec); err != nil {
 return nil, fmt.Errorf("storing execution: %w", err)
@@ -117,6 +116,7 @@ return err
 if err := h.store.UpdateExecution(ctx, exec); err != nil {
 return err
 }
+h.tracker.Reset(id)
 observability.ExecutionsCompleted.WithLabelValues("cancelled").Inc()
 observability.ActiveExecutions.Dec()
 return nil
