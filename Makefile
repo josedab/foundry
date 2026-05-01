@@ -1,37 +1,36 @@
-.PHONY: build test lint run dev clean docker docker-up docker-down tidy check
+.PHONY: build test lint clean run docker-build docker-up docker-down
 
-BINARY := foundry
-MODULE := github.com/foundry-ai/foundry
+BINARY_NAME=foundry
+VERSION?=0.1.0
+GO=go
+GOFLAGS=-trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 build:
-	go build -o bin/$(BINARY) ./cmd/foundry
+	$(GO) build $(GOFLAGS) -o bin/$(BINARY_NAME) ./cmd/foundry
 
 test:
-	go test ./... -v -race
+	$(GO) test -race -count=1 ./...
+
+test-coverage:
+	$(GO) test -race -coverprofile=coverage.out ./...
+	$(GO) tool cover -html=coverage.out -o coverage.html
 
 lint:
-	go vet ./...
-
-run: build
-	./bin/$(BINARY)
-
-dev: build
-	./bin/$(BINARY) --dev
+	$(GO) vet ./...
 
 clean:
-	rm -rf bin/ foundry.db
+	rm -rf bin/ coverage.out coverage.html foundry.db
 
-docker:
-	docker build -t foundry:latest .
+run: build
+	./bin/$(BINARY_NAME)
+
+docker-build:
+	docker build -t foundry:$(VERSION) .
 
 docker-up:
 	docker compose up -d
 
 docker-down:
-	docker compose down
+	docker compose down -v
 
-tidy:
-	go mod tidy
-
-check: lint test build
-	@echo "All checks passed"
+.DEFAULT_GOAL := build

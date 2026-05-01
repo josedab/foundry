@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // RESTServer provides the HTTP/REST API.
@@ -51,6 +52,9 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 		r.Get("/health", s.health)
 		r.Get("/stats", s.stats)
 	})
+
+	// Prometheus metrics
+	r.Handle("/metrics", promhttp.Handler())
 
 	return s
 }
