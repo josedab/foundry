@@ -131,6 +131,7 @@ func TestCreateWorkflow_InvalidBody(t *testing.T) {
 	srv, _ := setupTestServer(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader([]byte("not-json")))
+	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 
@@ -202,7 +203,7 @@ func TestGetWorkflow(t *testing.T) {
 func TestGetWorkflow_NotFound(t *testing.T) {
 	srv, _ := setupTestServer(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/nonexistent", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/00000000-0000-0000-0000-000000000000", nil)
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 
@@ -253,7 +254,7 @@ func TestRunWorkflow(t *testing.T) {
 func TestRunWorkflow_NotFound(t *testing.T) {
 	srv, _ := setupTestServer(t)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/nonexistent/run", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/00000000-0000-0000-0000-000000000000/run", nil)
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 
@@ -304,7 +305,7 @@ func TestGetExecution(t *testing.T) {
 func TestGetExecution_NotFound(t *testing.T) {
 	srv, _ := setupTestServer(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/nonexistent", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/00000000-0000-0000-0000-000000000000", nil)
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 

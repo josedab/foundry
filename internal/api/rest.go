@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -37,6 +38,7 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 		r.Use(middleware.Logger)
 	}
 	r.Use(middleware.Recoverer)
+	r.Use(corsMiddleware)
 	r.Use(securityHeaders)
 	r.Use(middleware.Heartbeat("/healthz"))
 
@@ -50,6 +52,7 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 		// Rate limit mutation endpoints
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.Throttle(100))
+			r.Use(requireJSON)
 			r.Post("/workflows", s.createWorkflow)
 			r.Post("/workflows/{workflowID}/run", s.runWorkflow)
 			r.Post("/executions/{id}/cancel", s.cancelExecution)
@@ -57,15 +60,18 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 			r.Post("/executions/{id}/resume", s.resumeExecution)
 		})
 
-		// Read-only endpoints
-		r.Get("/workflows", s.listWorkflows)
-		r.Get("/workflows/{id}", s.getWorkflow)
-		r.Get("/executions/{id}", s.getExecution)
-		r.Get("/executions", s.listExecutions)
+		// Read-only endpoints (higher throttle to prevent DB pool exhaustion)
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Throttle(200))
+			r.Get("/workflows", s.listWorkflows)
+			r.Get("/workflows/{id}", s.getWorkflow)
+			r.Get("/executions/{id}", s.getExecution)
+			r.Get("/executions", s.listExecutions)
 
-		// Health / status
-		r.Get("/health", s.health)
-		r.Get("/stats", s.stats)
+			// Health / status
+			r.Get("/health", s.health)
+			r.Get("/stats", s.stats)
+		})
 	})
 
 	// Prometheus metrics (behind API key auth if configured)
@@ -106,7 +112,7 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 
 	wf, err := s.handlers.CreateWorkflow(r.Context(), []byte(req.Definition))
 	if err != nil {
-		s.logger.Error("failed to create workflow", slog.String("error", err.Error()))
+		s.logError(r, "failed to create workflow", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -117,7 +123,7 @@ func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	workflows, err := s.handlers.ListWorkflows(r.Context(), limit, offset)
 	if err != nil {
-		s.logger.Error("failed to list workflows", slog.String("error", err.Error()))
+		s.logError(r, "failed to list workflows", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -126,6 +132,10 @@ func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) getWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid workflow ID format")
+		return
+	}
 	wf, err := s.handlers.GetWorkflow(r.Context(), id)
 	if err != nil {
 		writeError(w, r, http.StatusNotFound, "workflow not found")
@@ -136,6 +146,10 @@ func (s *RESTServer) getWorkflow(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 	workflowID := chi.URLParam(r, "workflowID")
+	if _, err := uuid.Parse(workflowID); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid workflow ID format")
+		return
+	}
 	var req struct {
 		Input json.RawMessage `json:"input,omitempty"`
 	}
@@ -149,7 +163,7 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 
 	exec, err := s.handlers.RunWorkflow(r.Context(), workflowID, req.Input)
 	if err != nil {
-		s.logger.Error("failed to run workflow", slog.String("error", err.Error()), slog.String("workflow_id", workflowID))
+		s.logError(r, "failed to run workflow", slog.String("error", err.Error()), slog.String("workflow_id", workflowID))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -158,6 +172,10 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) getExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
 	exec, err := s.handlers.GetExecution(r.Context(), id)
 	if err != nil {
 		writeError(w, r, http.StatusNotFound, "execution not found")
@@ -171,7 +189,7 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, limit, offset)
 	if err != nil {
-		s.logger.Error("failed to list executions", slog.String("error", err.Error()))
+		s.logError(r, "failed to list executions", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -180,8 +198,12 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
 	if err := s.handlers.CancelExecution(r.Context(), id); err != nil {
-		s.logger.Error("failed to cancel execution", slog.String("error", err.Error()), slog.String("id", id))
+		s.logError(r, "failed to cancel execution", slog.String("error", err.Error()), slog.String("id", id))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -190,8 +212,12 @@ func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
 	if err := s.handlers.SuspendExecution(r.Context(), id); err != nil {
-		s.logger.Error("failed to suspend execution", slog.String("error", err.Error()), slog.String("id", id))
+		s.logError(r, "failed to suspend execution", slog.String("error", err.Error()), slog.String("id", id))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -200,8 +226,12 @@ func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
 	if err := s.handlers.ResumeExecution(r.Context(), id); err != nil {
-		s.logger.Error("failed to resume execution", slog.String("error", err.Error()), slog.String("id", id))
+		s.logError(r, "failed to resume execution", slog.String("error", err.Error()), slog.String("id", id))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
@@ -211,7 +241,7 @@ func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 	status, err := s.handlers.Health(r.Context())
 	if err != nil {
-		s.logger.Error("health check failed", slog.String("error", err.Error()))
+		s.logError(r, "health check failed", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusServiceUnavailable, "service unavailable")
 		return
 	}
@@ -221,11 +251,65 @@ func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.handlers.Stats(r.Context())
 	if err != nil {
-		s.logger.Error("failed to get stats", slog.String("error", err.Error()))
+		s.logError(r, "failed to get stats", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+// corsMiddleware adds CORS headers. Allowed origins are configured via
+// FOUNDRY_CORS_ORIGINS (comma-separated). If unset, no origins are allowed.
+func corsMiddleware(next http.Handler) http.Handler {
+	allowedOrigins := make(map[string]bool)
+	if origins := os.Getenv("FOUNDRY_CORS_ORIGINS"); origins != "" {
+		for _, o := range strings.Split(origins, ",") {
+			allowedOrigins[strings.TrimSpace(o)] = true
+		}
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowedOrigins[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "86400")
+		}
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// logError logs an error with the chi request ID included automatically.
+func (s *RESTServer) logError(r *http.Request, msg string, attrs ...slog.Attr) {
+	attrs = append(attrs, slog.String("request_id", middleware.GetReqID(r.Context())))
+	args := make([]any, len(attrs))
+	for i, a := range attrs {
+		args[i] = a
+	}
+	s.logger.Error(msg, args...)
+}
+
+// requireJSON rejects POST requests without Content-Type: application/json.
+func requireJSON(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ct := r.Header.Get("Content-Type")
+		if !strings.HasPrefix(ct, "application/json") {
+			writeError(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // securityHeaders sets standard security headers on all responses.
