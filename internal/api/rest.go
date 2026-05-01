@@ -105,11 +105,6 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Definition) > maxBodySize {
-		writeError(w, r, http.StatusBadRequest, "workflow definition too large (max 1 MB)")
-		return
-	}
-
 	wf, err := s.handlers.CreateWorkflow(r.Context(), []byte(req.Definition))
 	if err != nil {
 		s.logError(r, "failed to create workflow", slog.String("error", err.Error()))
