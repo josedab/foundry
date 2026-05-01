@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/foundry-ai/foundry/internal/model"
@@ -47,7 +48,11 @@ type rawRetryPolicy struct {
 
 // ParseFile reads and parses a YAML workflow definition file.
 func ParseFile(path string) (*model.Workflow, error) {
-	data, err := os.ReadFile(path)
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+	data, err := os.ReadFile(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading workflow file: %w", err)
 	}
