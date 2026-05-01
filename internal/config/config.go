@@ -11,7 +11,7 @@ import (
 // Config holds application configuration.
 type Config struct {
 	HTTPPort             int
-	GRPCPort             int
+	GRPCPort int // Reserved for future use; no gRPC server is started yet.
 	DevMode              bool
 	DatabaseURL          string
 	OTLPEndpoint         string
