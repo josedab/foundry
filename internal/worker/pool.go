@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -89,7 +90,7 @@ func (pm *PoolManager) Submit(latencyClass string, task *Task) error {
 		}
 	}
 	if pool == nil {
-		return nil
+		return fmt.Errorf("no worker pool available for latency class %q", latencyClass)
 	}
 	pool.queue <- task
 	return nil
