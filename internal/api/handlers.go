@@ -155,11 +155,17 @@ return map[string]string{
 }
 
 // Stats returns service statistics.
-func (h *Handlers) Stats(ctx context.Context) map[string]interface{} {
-workflows, _ := h.store.ListWorkflows(ctx, 10000, 0)
-executions, _ := h.store.ListExecutions(ctx, "", 10000, 0)
-return map[string]interface{}{
-"workflows":  len(workflows),
-"executions": len(executions),
+func (h *Handlers) Stats(ctx context.Context) (map[string]interface{}, error) {
+workflows, err := h.store.CountWorkflows(ctx)
+if err != nil {
+return nil, fmt.Errorf("counting workflows: %w", err)
 }
+executions, err := h.store.CountExecutions(ctx)
+if err != nil {
+return nil, fmt.Errorf("counting executions: %w", err)
+}
+return map[string]interface{}{
+"workflows":  workflows,
+"executions": executions,
+}, nil
 }

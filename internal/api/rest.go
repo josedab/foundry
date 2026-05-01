@@ -188,7 +188,13 @@ func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.handlers.Stats(r.Context()))
+	stats, err := s.handlers.Stats(r.Context())
+	if err != nil {
+		s.logger.Error("failed to get stats", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
