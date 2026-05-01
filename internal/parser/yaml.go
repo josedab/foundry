@@ -76,6 +76,11 @@ const maxSteps = 1000
 // maxRetryAttempts is the upper bound for retry attempts per step.
 const maxRetryAttempts = 100
 
+// convert validates a rawWorkflow and transforms it into a model.Workflow.
+// It checks: non-empty workflow name, non-negative cost budget, at least one step
+// (up to 1000), unique step IDs, valid step types, parseable timeouts and retry
+// policies, existing dependency references, and absence of DAG cycles.
+// Returns an error describing the first validation failure encountered.
 func convert(raw rawWorkflow) (*model.Workflow, error) {
 	if raw.Name == "" {
 		return nil, fmt.Errorf("workflow name is required")
