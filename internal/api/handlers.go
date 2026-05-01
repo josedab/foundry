@@ -148,9 +148,17 @@ return h.store.UpdateExecution(ctx, exec)
 
 // Health returns the service health status.
 func (h *Handlers) Health(ctx context.Context) (map[string]string, error) {
+if err := h.store.Ping(ctx); err != nil {
+return map[string]string{
+"status":  "degraded",
+"service": "foundry",
+"db":      "unreachable",
+}, fmt.Errorf("database ping failed: %w", err)
+}
 return map[string]string{
 "status":  "ok",
 "service": "foundry",
+"db":      "connected",
 }, nil
 }
 
