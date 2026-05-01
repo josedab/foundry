@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -113,7 +114,8 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
-	workflows, err := s.handlers.ListWorkflows(r.Context(), 100, 0)
+	limit, offset := parsePagination(r)
+	workflows, err := s.handlers.ListWorkflows(r.Context(), limit, offset)
 	if err != nil {
 		s.logger.Error("failed to list workflows", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
@@ -166,7 +168,8 @@ func (s *RESTServer) getExecution(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	workflowID := r.URL.Query().Get("workflow_id")
-	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, 100, 0)
+	limit, offset := parsePagination(r)
+	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, limit, offset)
 	if err != nil {
 		s.logger.Error("failed to list executions", slog.String("error", err.Error()))
 		writeError(w, r, http.StatusInternalServerError, "internal server error")
@@ -253,6 +256,25 @@ func apiKeyAuth(expectedKey string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// maxPageLimit is the maximum number of items per page.
+const maxPageLimit = 100
+
+// parsePagination extracts and validates limit/offset query parameters.
+func parsePagination(r *http.Request) (limit, offset int) {
+	limit = maxPageLimit
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= maxPageLimit {
+			limit = n
+		}
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	return limit, offset
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
