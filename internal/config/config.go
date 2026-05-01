@@ -27,7 +27,7 @@ func Load() *Config {
 	cfg := &Config{
 		HTTPPort:             envInt("FOUNDRY_HTTP_PORT", 8080),
 		GRPCPort:             envInt("FOUNDRY_GRPC_PORT", 9090),
-		DevMode:              envBool("FOUNDRY_DEV_MODE", true),
+		DevMode:              envBool("FOUNDRY_DEV_MODE", false),
 		DatabaseURL:          envStr("FOUNDRY_DATABASE_URL", "foundry.db"),
 		OTLPEndpoint:         envStr("FOUNDRY_OTLP_ENDPOINT", ""),
 		ShutdownTimeout:      envDuration("FOUNDRY_SHUTDOWN_TIMEOUT", 30*time.Second),
