@@ -8,6 +8,7 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/observability"
 	"github.com/foundry-ai/foundry/internal/store"
 )
 
@@ -129,7 +130,9 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 	}
 
 	if allDone {
+		status := model.ExecutionCompleted
 		if anyFailed {
+			status = model.ExecutionFailed
 			if err := TransitionExecution(exec, model.ExecutionFailed); err != nil {
 				s.logger.Error("failed to transition execution to failed",
 					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
@@ -140,6 +143,9 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
 			}
 		}
+		exec.TotalCost = s.tracker.TotalCost(exec.ID)
+		observability.ActiveExecutions.Dec()
+		observability.ExecutionsCompleted.WithLabelValues(string(status)).Inc()
 		s.tracker.Reset(exec.ID)
 		return nil, s.store.UpdateExecution(ctx, exec)
 	}
