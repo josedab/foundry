@@ -202,6 +202,28 @@ func (s *SQLiteStore) CountExecutions(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+func (s *SQLiteStore) ListRunningExecutions(ctx context.Context) ([]*model.Execution, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
+		 FROM executions WHERE status = ? ORDER BY created_at ASC`,
+		string(model.ExecutionRunning),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var execs []*model.Execution
+	for rows.Next() {
+		exec := &model.Execution{}
+		if err := rows.Scan(&exec.ID, &exec.WorkflowID, &exec.Status, &exec.TotalCost, &exec.CostBudget, &exec.CreatedAt, &exec.UpdatedAt); err != nil {
+			return nil, err
+		}
+		execs = append(execs, exec)
+	}
+	return execs, rows.Err()
+}
+
 func (s *SQLiteStore) CreateStepExecution(ctx context.Context, se *model.StepExecution) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO step_executions (id, execution_id, step_id, status, attempt, actual_cost, input, error_message, started_at, completed_at, created_at, updated_at)

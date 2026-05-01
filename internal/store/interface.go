@@ -27,6 +27,7 @@ type Store interface {
 	GetExecution(ctx context.Context, id string) (*model.Execution, error)
 	UpdateExecution(ctx context.Context, exec *model.Execution) error
 	ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error)
+	ListRunningExecutions(ctx context.Context) ([]*model.Execution, error)
 	CountExecutions(ctx context.Context) (int64, error)
 
 	// Step Executions
