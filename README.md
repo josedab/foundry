@@ -252,6 +252,12 @@ All error responses return JSON with the following format:
 | **Request timeout** | 30 seconds | Server-side context deadline on every request |
 | **Mutation concurrency** | 100 | `POST`/`DELETE` endpoints are throttled to 100 concurrent requests; excess requests receive HTTP `503` |
 | **Read concurrency** | 200 | `GET` endpoints are throttled to 200 concurrent requests; excess requests receive HTTP `503` |
+| **Server ReadTimeout** | 15 seconds | Maximum time to read the full request (including body) |
+| **Server ReadHeaderTimeout** | 5 seconds | Maximum time to read request headers |
+| **Server WriteTimeout** | 15 seconds | Maximum time to write the response |
+| **Server IdleTimeout** | 60 seconds | Maximum time to wait for the next request on a keep-alive connection |
+
+> **Reverse proxy note:** If Foundry sits behind nginx, Caddy, or a load balancer, set the proxy's upstream timeout higher than the 30-second request timeout to avoid premature gateway timeouts.
 
 ### Example: Create & Run
 
