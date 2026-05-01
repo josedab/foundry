@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/engine"
 	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/observability"
 	"github.com/foundry-ai/foundry/internal/parser"
 	"github.com/foundry-ai/foundry/internal/store"
 	"github.com/foundry-ai/foundry/internal/worker"
@@ -17,15 +17,12 @@ import (
 
 // Handlers provides the core service layer used by both REST and gRPC servers.
 type Handlers struct {
-	mu         sync.RWMutex
-	workflows  map[string]*model.Workflow
-	executions map[string]*model.Execution
-	store      store.Store
-	scheduler  *engine.Scheduler
-	executor   *engine.Executor
-	tracker    *cost.Tracker
-	pools      *worker.PoolManager
-	logger     *slog.Logger
+	store     store.Store
+	scheduler *engine.Scheduler
+	executor  *engine.Executor
+	tracker   *cost.Tracker
+	pools     *worker.PoolManager
+	logger    *slog.Logger
 }
 
 // NewHandlers creates a new Handlers instance.
@@ -38,14 +35,12 @@ func NewHandlers(
 	logger *slog.Logger,
 ) *Handlers {
 	return &Handlers{
-		workflows:  make(map[string]*model.Workflow),
-		executions: make(map[string]*model.Execution),
-		store:      s,
-		scheduler:  sched,
-		executor:   exec,
-		tracker:    tracker,
-		pools:      pools,
-		logger:     logger,
+		store:     s,
+		scheduler: sched,
+		executor:  exec,
+		tracker:   tracker,
+		pools:     pools,
+		logger:    logger,
 	}
 }
 
@@ -55,33 +50,22 @@ wf, err := parser.Parse(yamlDef)
 if err != nil {
 return nil, fmt.Errorf("parsing workflow: %w", err)
 }
-h.mu.Lock()
-defer h.mu.Unlock()
-h.workflows[wf.ID] = wf
+if err := h.store.CreateWorkflow(ctx, wf); err != nil {
+return nil, fmt.Errorf("storing workflow: %w", err)
+}
+observability.WorkflowsCreated.Inc()
 return wf, nil
 }
 
 // ListWorkflows returns workflows with pagination.
 func (h *Handlers) ListWorkflows(ctx context.Context, limit, offset int) ([]*model.Workflow, error) {
-h.mu.RLock()
-defer h.mu.RUnlock()
-var result []*model.Workflow
-i := 0
-for _, wf := range h.workflows {
-if i >= offset && len(result) < limit {
-result = append(result, wf)
-}
-i++
-}
-return result, nil
+return h.store.ListWorkflows(ctx, limit, offset)
 }
 
 // GetWorkflow retrieves a workflow by ID.
 func (h *Handlers) GetWorkflow(ctx context.Context, id string) (*model.Workflow, error) {
-h.mu.RLock()
-defer h.mu.RUnlock()
-wf, ok := h.workflows[id]
-if !ok {
+wf, err := h.store.GetWorkflow(ctx, id)
+if err != nil {
 return nil, fmt.Errorf("workflow %s not found", id)
 }
 return wf, nil
@@ -89,11 +73,8 @@ return wf, nil
 
 // RunWorkflow creates and starts an execution of a workflow.
 func (h *Handlers) RunWorkflow(ctx context.Context, workflowID string, input []byte) (*model.Execution, error) {
-h.mu.Lock()
-defer h.mu.Unlock()
-
-wf, ok := h.workflows[workflowID]
-if !ok {
+wf, err := h.store.GetWorkflow(ctx, workflowID)
+if err != nil {
 return nil, fmt.Errorf("workflow %s not found", workflowID)
 }
 
@@ -102,16 +83,18 @@ now := time.Now().UTC()
 exec.StartedAt = &now
 exec.Status = model.ExecutionRunning
 
-h.executions[exec.ID] = exec
+if err := h.store.CreateExecution(ctx, exec); err != nil {
+return nil, fmt.Errorf("storing execution: %w", err)
+}
+observability.ExecutionsStarted.Inc()
+observability.ActiveExecutions.Inc()
 return exec, nil
 }
 
 // GetExecution retrieves an execution by ID.
 func (h *Handlers) GetExecution(ctx context.Context, id string) (*model.Execution, error) {
-h.mu.RLock()
-defer h.mu.RUnlock()
-exec, ok := h.executions[id]
-if !ok {
+exec, err := h.store.GetExecution(ctx, id)
+if err != nil {
 return nil, fmt.Errorf("execution %s not found", id)
 }
 return exec, nil
@@ -119,48 +102,48 @@ return exec, nil
 
 // ListExecutions returns executions for a workflow.
 func (h *Handlers) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
-h.mu.RLock()
-defer h.mu.RUnlock()
-var result []*model.Execution
-for _, exec := range h.executions {
-if workflowID == "" || exec.WorkflowID == workflowID {
-result = append(result, exec)
-}
-}
-return result, nil
+return h.store.ListExecutions(ctx, workflowID, limit, offset)
 }
 
 // CancelExecution cancels a running execution.
 func (h *Handlers) CancelExecution(ctx context.Context, id string) error {
-h.mu.Lock()
-defer h.mu.Unlock()
-exec, ok := h.executions[id]
-if !ok {
+exec, err := h.store.GetExecution(ctx, id)
+if err != nil {
 return fmt.Errorf("execution %s not found", id)
 }
-return exec.Transition(model.ExecutionCancelled)
+if err := exec.Transition(model.ExecutionCancelled); err != nil {
+return err
+}
+if err := h.store.UpdateExecution(ctx, exec); err != nil {
+return err
+}
+observability.ExecutionsCompleted.WithLabelValues("cancelled").Inc()
+observability.ActiveExecutions.Dec()
+return nil
 }
 
 // SuspendExecution suspends a running execution.
 func (h *Handlers) SuspendExecution(ctx context.Context, id string) error {
-h.mu.Lock()
-defer h.mu.Unlock()
-exec, ok := h.executions[id]
-if !ok {
+exec, err := h.store.GetExecution(ctx, id)
+if err != nil {
 return fmt.Errorf("execution %s not found", id)
 }
-return exec.Transition(model.ExecutionSuspended)
+if err := exec.Transition(model.ExecutionSuspended); err != nil {
+return err
+}
+return h.store.UpdateExecution(ctx, exec)
 }
 
 // ResumeExecution resumes a suspended execution.
 func (h *Handlers) ResumeExecution(ctx context.Context, id string) error {
-h.mu.Lock()
-defer h.mu.Unlock()
-exec, ok := h.executions[id]
-if !ok {
+exec, err := h.store.GetExecution(ctx, id)
+if err != nil {
 return fmt.Errorf("execution %s not found", id)
 }
-return exec.Transition(model.ExecutionRunning)
+if err := exec.Transition(model.ExecutionRunning); err != nil {
+return err
+}
+return h.store.UpdateExecution(ctx, exec)
 }
 
 // Health returns the service health status.
@@ -172,11 +155,11 @@ return map[string]string{
 }
 
 // Stats returns service statistics.
-func (h *Handlers) Stats() map[string]interface{} {
-h.mu.RLock()
-defer h.mu.RUnlock()
+func (h *Handlers) Stats(ctx context.Context) map[string]interface{} {
+workflows, _ := h.store.ListWorkflows(ctx, 10000, 0)
+executions, _ := h.store.ListExecutions(ctx, "", 10000, 0)
 return map[string]interface{}{
-"workflows":  len(h.workflows),
-"executions": len(h.executions),
+"workflows":  len(workflows),
+"executions": len(executions),
 }
 }

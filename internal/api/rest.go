@@ -188,7 +188,7 @@ func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.handlers.Stats())
+	writeJSON(w, http.StatusOK, s.handlers.Stats(r.Context()))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
