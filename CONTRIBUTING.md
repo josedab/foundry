@@ -58,6 +58,45 @@ make run
 - Handle errors explicitly — do not discard with `_ =`.
 - Add comments only where the logic is non-obvious.
 
+## Makefile Targets
+
+Run `make help` for a quick reference. The full list:
+
+| Target | Description |
+|--------|-------------|
+| `make build` | Build the foundry binary into `bin/` |
+| `make test` | Run all tests with race detection |
+| `make test-one` | Run a single test (`make test-one RUN=TestName PKG=./path`) |
+| `make test-coverage` | Run tests with coverage report (HTML output) |
+| `make test-integration` | Run integration tests against PostgreSQL (starts via Docker) |
+| `make lint` | Run `golangci-lint` |
+| `make fmt` | Format code with `gofmt` and `goimports` |
+| `make check` | Run `fmt`, `lint`, and `test` in sequence |
+| `make run` | Build and run the Foundry server |
+| `make dev` | Run with hot-reload via `air` (installs `air` if missing) |
+| `make clean` | Remove build artifacts, coverage files, and dev database |
+| `make seed` | Seed example workflows into a running server |
+| `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
+| `make verify-deps` | Verify and tidy Go module dependencies |
+| `make release` | Create a release with `goreleaser` |
+| `make docker-build` | Build the Docker image |
+| `make docker-up` | Start all services via Docker Compose |
+| `make docker-down` | Stop all services and remove volumes |
+| `make docker-logs` | Tail Docker Compose logs |
+| `make docker-restart` | Restart all Docker Compose services |
+| `make help` | Show all available targets with descriptions |
+
+## Database Migrations
+
+Database migrations are defined as raw SQL in `internal/store/migrations.go` (the `MigrationsSQL` constant). They are automatically applied on server startup via `store.Migrate()`.
+
+**How to add a new migration:**
+
+1. Append your DDL statements to the `MigrationsSQL` constant in `internal/store/migrations.go`.
+2. Use `IF NOT EXISTS` for all `CREATE TABLE` and `CREATE INDEX` statements — migrations are re-applied on every startup and must be idempotent.
+3. Rollback is **not** supported; design migrations to be additive (add columns/tables, don't drop or rename).
+4. All SQL must be compatible with **both PostgreSQL and SQLite**. Avoid database-specific syntax (e.g., use `TEXT` instead of `VARCHAR`, avoid `SERIAL` — use the store's ID generation instead).
+
 ## Reporting Issues
 
 - Use GitHub Issues for bug reports and feature requests.
