@@ -321,7 +321,7 @@ func (s *PostgresStore) UpdateStepExecution(ctx context.Context, se *model.StepE
 
 func (s *PostgresStore) ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, execution_id, step_id, status, attempt, actual_cost, error_message, started_at, completed_at, created_at, updated_at
+		`SELECT id, execution_id, step_id, status, attempt, actual_cost, output, error_message, started_at, completed_at, created_at, updated_at
 		 FROM step_executions WHERE execution_id = $1 ORDER BY created_at ASC`, executionID,
 	)
 	if err != nil {
@@ -332,11 +332,15 @@ func (s *PostgresStore) ListStepExecutions(ctx context.Context, executionID stri
 	var steps []*model.StepExecution
 	for rows.Next() {
 		se := &model.StepExecution{}
+		var output sql.NullString
 		var startedAt, completedAt sql.NullTime
 		if err := rows.Scan(&se.ID, &se.ExecutionID, &se.StepID, &se.Status, &se.Attempt, &se.ActualCost,
-			&se.ErrorMessage, &startedAt, &completedAt, &se.CreatedAt, &se.UpdatedAt,
+			&output, &se.ErrorMessage, &startedAt, &completedAt, &se.CreatedAt, &se.UpdatedAt,
 		); err != nil {
 			return nil, err
+		}
+		if output.Valid {
+			se.Output = []byte(output.String)
 		}
 		if startedAt.Valid {
 			se.StartedAt = &startedAt.Time
