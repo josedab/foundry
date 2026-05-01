@@ -23,8 +23,14 @@ Foundry introduces **declarative capability graphs** — a fundamentally differe
 ### Install & Run (Dev Mode)
 
 ```bash
-# Build from source
+# Install directly (no clone required)
+go install github.com/foundry-ai/foundry/cmd/foundry@latest
+
+# Or build from source
 make build
+
+# Check version
+./bin/foundry --version
 
 # Start with embedded SQLite (zero dependencies)
 ./bin/foundry
