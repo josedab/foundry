@@ -1,3 +1,5 @@
+![CI](https://github.com/foundry-ai/foundry/actions/workflows/ci.yml/badge.svg)
+
 # Foundry
 
 **AI-native open-source workflow orchestration engine** — a Temporal challenger built for the agentic era.
