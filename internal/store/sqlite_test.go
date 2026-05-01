@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/foundry-ai/foundry/internal/model"
 )
@@ -145,10 +144,9 @@ func TestExecution_CRUD(t *testing.T) {
 	}
 
 	// Update
-	now := time.Now().UTC()
-	exec.Status = model.ExecutionRunning
-	exec.StartedAt = &now
-	exec.UpdatedAt = now
+	if err := exec.Transition(model.ExecutionRunning); err != nil {
+		t.Fatalf("transition execution: %v", err)
+	}
 	if err := s.UpdateExecution(ctx, exec); err != nil {
 		t.Fatalf("update execution: %v", err)
 	}
@@ -215,10 +213,12 @@ func TestStepExecution_CRUD(t *testing.T) {
 	}
 
 	// Update
-	now := time.Now().UTC()
-	se.Status = model.StepRunning
-	se.StartedAt = &now
-	se.UpdatedAt = now
+	if err := se.TransitionStep(model.StepReady); err != nil {
+		t.Fatalf("transition step to ready: %v", err)
+	}
+	if err := se.TransitionStep(model.StepRunning); err != nil {
+		t.Fatalf("transition step to running: %v", err)
+	}
 	if err := s.UpdateStepExecution(ctx, se); err != nil {
 		t.Fatalf("update step execution: %v", err)
 	}
