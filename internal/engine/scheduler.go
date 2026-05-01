@@ -81,7 +81,9 @@ func (s *Scheduler) ScheduleExecution(ctx context.Context, exec *model.Execution
 
 	// Check cost budget before starting
 	if workflow.CostBudget > 0 {
-		s.tracker.SetBudget(exec.ID, workflow.CostBudget)
+		if err := s.tracker.SetBudget(exec.ID, workflow.CostBudget); err != nil {
+			return fmt.Errorf("setting cost budget: %w", err)
+		}
 	}
 
 	// Create step executions for all steps
@@ -134,12 +136,18 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
 			}
 		}
+		s.tracker.Reset(exec.ID)
 		return nil, s.store.UpdateExecution(ctx, exec)
 	}
 
 	// Check cost budget
 	if workflow.CostBudget > 0 {
-		exceeded, _ := s.tracker.IsBudgetExceeded(exec.ID)
+		exceeded, budgetErr := s.tracker.IsBudgetExceeded(exec.ID)
+		if budgetErr != nil {
+			s.logger.Warn("budget check failed, suspending execution (fail-safe)",
+				slog.String("execution_id", exec.ID), slog.String("error", budgetErr.Error()))
+			exceeded = true
+		}
 		if exceeded {
 			s.logger.Warn("cost budget exceeded, suspending execution",
 				slog.String("execution_id", exec.ID))

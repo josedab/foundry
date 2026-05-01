@@ -98,3 +98,26 @@ func TestTracker_Reset(t *testing.T) {
 		t.Errorf("expected total 0 after reset, got %f", total)
 	}
 }
+
+func TestTracker_RejectNegativeCost(t *testing.T) {
+	tracker := NewTracker()
+
+	if err := tracker.RecordCost("exec-1", "step-a", -1.0); err == nil {
+		t.Error("expected error for negative cost")
+	}
+	total := tracker.TotalCost("exec-1")
+	if total != 0 {
+		t.Errorf("expected total 0 after rejected negative cost, got %f", total)
+	}
+}
+
+func TestTracker_RejectNonPositiveBudget(t *testing.T) {
+	tracker := NewTracker()
+
+	if err := tracker.SetBudget("exec-1", 0); err == nil {
+		t.Error("expected error for zero budget")
+	}
+	if err := tracker.SetBudget("exec-1", -5.0); err == nil {
+		t.Error("expected error for negative budget")
+	}
+}

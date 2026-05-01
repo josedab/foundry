@@ -20,21 +20,29 @@ func NewTracker() *Tracker {
 	}
 }
 
-// SetBudget sets a cost budget for an execution.
-func (t *Tracker) SetBudget(executionID string, budget float64) {
+// SetBudget sets a cost budget for an execution. Budget must be positive.
+func (t *Tracker) SetBudget(executionID string, budget float64) error {
+	if budget <= 0 {
+		return fmt.Errorf("budget must be positive, got %f", budget)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.budgets[executionID] = budget
+	return nil
 }
 
-// RecordCost records the cost of a step execution.
-func (t *Tracker) RecordCost(executionID, stepID string, cost float64) {
+// RecordCost records the cost of a step execution. Cost must be non-negative.
+func (t *Tracker) RecordCost(executionID, stepID string, cost float64) error {
+	if cost < 0 {
+		return fmt.Errorf("cost must be non-negative, got %f", cost)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.costs[executionID] == nil {
 		t.costs[executionID] = make(map[string]float64)
 	}
 	t.costs[executionID][stepID] += cost
+	return nil
 }
 
 // TotalCost returns the total cost for an execution.

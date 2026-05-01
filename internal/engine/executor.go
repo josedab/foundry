@@ -78,7 +78,12 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 
 		// Check budget before executing
 		if exec.CostBudget > 0 {
-			exceeded, _ := e.tracker.IsBudgetExceeded(exec.ID)
+			exceeded, budgetErr := e.tracker.IsBudgetExceeded(exec.ID)
+			if budgetErr != nil {
+				e.logger.Warn("budget check failed, assuming exceeded (fail-safe)",
+					slog.String("step_id", step.ID), slog.String("error", budgetErr.Error()))
+				exceeded = true
+			}
 			if exceeded {
 				e.logger.Warn("budget exceeded, suspending step",
 					slog.String("step_id", step.ID))
@@ -96,7 +101,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		if err == nil {
 			se.Output = output
 			se.ActualCost = stepCost
-			e.tracker.RecordCost(exec.ID, step.ID, stepCost)
+			e.tracker.RecordCost(exec.ID, step.ID, stepCost) //nolint:errcheck // stepCost from handler is trusted non-negative
 			observability.StepDurationSeconds.WithLabelValues(string(step.Type), "completed").Observe(stepDuration)
 			if err := TransitionStep(se, model.StepCompleted); err != nil {
 				e.logger.Error("failed to transition step to completed",
