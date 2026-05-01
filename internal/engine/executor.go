@@ -11,6 +11,9 @@ import (
 	"github.com/foundry-ai/foundry/internal/model"
 	"github.com/foundry-ai/foundry/internal/observability"
 	"github.com/foundry-ai/foundry/internal/store"
+	"github.com/foundry-ai/foundry/internal/telemetry"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // StepHandler is the function signature for step execution handlers.
@@ -41,6 +44,15 @@ func (e *Executor) RegisterHandler(name string, h StepHandler) {
 
 // Execute runs a step, handling retries and cost tracking.
 func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step model.Step, se *model.StepExecution) error {
+	// Start a tracing span for this step execution
+	ctx, span := telemetry.StartSpan(ctx, "step.execute",
+		attribute.String("foundry.step.id", step.ID),
+		attribute.String("foundry.step.type", string(step.Type)),
+		attribute.String("foundry.step.handler", step.Handler),
+		attribute.String("foundry.execution.id", exec.ID),
+	)
+	defer span.End()
+
 	handler, ok := e.handlers[step.Handler]
 	if !ok {
 		e.logger.Warn("no handler registered, using default",
@@ -103,6 +115,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			se.ActualCost = stepCost
 			e.tracker.RecordCost(exec.ID, step.ID, stepCost) //nolint:errcheck // stepCost from handler is trusted non-negative
 			observability.StepDurationSeconds.WithLabelValues(string(step.Type), "completed").Observe(stepDuration)
+			telemetry.SetStepCost(span, stepCost, "")
 			if err := TransitionStep(se, model.StepCompleted); err != nil {
 				e.logger.Error("failed to transition step to completed",
 					slog.String("step_id", step.ID), slog.String("error", err.Error()))
