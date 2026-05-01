@@ -66,6 +66,9 @@ func Parse(data []byte) (*model.Workflow, error) {
 // maxSteps is the maximum number of steps allowed in a workflow.
 const maxSteps = 1000
 
+// maxRetryAttempts is the upper bound for retry attempts per step.
+const maxRetryAttempts = 100
+
 func convert(raw rawWorkflow) (*model.Workflow, error) {
 	if raw.Name == "" {
 		return nil, fmt.Errorf("workflow name is required")
@@ -163,6 +166,9 @@ func parseStepType(s string) (model.StepType, error) {
 }
 
 func parseRetryPolicy(raw *rawRetryPolicy) (*model.RetryPolicy, error) {
+	if raw.MaxAttempts > maxRetryAttempts {
+		raw.MaxAttempts = maxRetryAttempts
+	}
 	rp := &model.RetryPolicy{
 		MaxAttempts:   raw.MaxAttempts,
 		BackoffFactor: raw.BackoffFactor,
