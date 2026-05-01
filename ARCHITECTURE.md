@@ -166,6 +166,39 @@ Pool sizes are configurable via environment variables (`FOUNDRY_INFERENCE_WORKER
 
 5. **Register a handler** via `executor.RegisterHandler("my_handler", handlerFunc)`
 
+## Custom Handlers
+
+The `Executor.RegisterHandler` method is the primary extension point for adding domain-specific step logic. All step execution flows through registered handlers.
+
+### StepHandler Signature
+
+```go[m
+type StepHandler func(ctx context.Context, step model.Step, input []byte) (output []byte, costUSD float64, err error)
+```
+
+| Parameter | Description |
+|-----------|-------------|
+| `ctx` | Request context; carries deadlines from step `timeout` and cancellation signals |
+| `step` | The step definition including `Handler`, `Config`, `Type`, and `Dependencies` |
+| `input` | Raw JSON input bytes from the previous step's output or the execution input |
+| **Return: `output`** | Raw JSON bytes to store as step output; available to downstream steps |
+| **Return: `costUSD`** | Actual USD cost incurred (e.g., LLM API cost); recorded by the cost tracker and checked against `cost_budget` |
+| **Return: `err`** | Non-nil triggers retry logic (if a `RetryPolicy` is configured) or marks the step as failed |
+
+### Wiring Handlers in main.go
+
+Register handlers on the executor before the tick loop starts:
+
+```go
+executor := engine.NewExecutor(db, tracker, logger)
+executor.RegisterHandler("openai.chat", openaiChatHandler)
+executor.RegisterHandler("knowledge_base.search", kbSearchHandler)
+```
+
+### Default Handler
+
+When a step references a handler name that has not been registered, the executor falls back to `defaultHandler`. This noop handler logs a warning and returns a JSON response `{"handler": "<name>", "status": "completed"}` with zero cost. It exists so that workflow definitions can be tested end-to-end without requiring real integrations.
+
 ## Sequence Diagram: Single Workflow Execution
 
 ```
