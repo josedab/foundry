@@ -71,6 +71,8 @@ func LatencyClass(t model.StepType) string {
 		return "cpu"
 	case model.StepTypeHumanApproval:
 		return "human_approval"
+	case model.StepTypeAgentLoop:
+		return "inference"
 	default:
 		return "default"
 	}

@@ -15,6 +15,7 @@ const (
 	StepTypeIO            StepType = "io"
 	StepTypeCPU           StepType = "cpu"
 	StepTypeHumanApproval StepType = "human_approval"
+	StepTypeAgentLoop     StepType = "agent_loop"
 )
 
 // CostModel defines the cost parameters for a step.
