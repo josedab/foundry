@@ -1,0 +1,212 @@
+# Architecture
+
+Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It provides latency-aware scheduling, per-workflow cost budgets, and native support for human-in-the-loop steps.
+
+## Component Overview
+
+```
+┌─────────────────────────────────────────────────────┐
+│                   HTTP Client / SDK                  │
+└────────────────────────┬────────────────────────────┘
+                         │
+┌────────────────────────▼────────────────────────────┐
+│               REST API  (internal/api)               │
+│  chi router · handlers · middleware · Prometheus     │
+└──────┬──────────┬──────────┬───────────┬────────────┘
+       │          │          │           │
+┌──────▼───┐ ┌───▼────┐ ┌───▼────┐ ┌────▼─────┐
+│  Parser  │ │Scheduler│ │Executor│ │  Cost    │
+│(parser/) │ │(engine/)│ │(engine/)│ │ Tracker  │
+└──────────┘ └───┬────┘ └───┬────┘ │(cost/)   │
+                 │          │      └──────────┘
+            ┌────▼──────────▼────┐
+            │    Worker Pools     │
+            │  inference · io    │
+            │  cpu · human_appr. │
+            │    (worker/)       │
+            └────────┬───────────┘
+                     │
+            ┌────────▼───────────┐
+            │    Store (store/)   │
+            │  SQLite · Postgres  │
+            └────────────────────┘
+```
+
+## Key Packages
+
+| Package | Path | Responsibility |
+|---------|------|----------------|
+| **api** | `internal/api/` | HTTP handlers, REST routes, request/response encoding |
+| **engine** | `internal/engine/` | Scheduler (step dispatch), Executor (step running), state machine helpers |
+| **model** | `internal/model/` | Domain types: `Workflow`, `Execution`, `StepExecution`, state transitions |
+| **parser** | `internal/parser/` | YAML workflow definition parsing and validation |
+| **store** | `internal/store/` | Persistence abstraction with SQLite and PostgreSQL implementations |
+| **cost** | `internal/cost/` | Per-execution cost tracking and budget enforcement |
+| **worker** | `internal/worker/` | Latency-class worker pools (inference, IO, CPU, human_approval) |
+| **dag** | `internal/dag/` | Directed acyclic graph construction and topological analysis |
+| **observability** | `internal/observability/` | Prometheus metric definitions |
+| **telemetry** | `internal/telemetry/` | OpenTelemetry setup (OTLP exporter) |
+| **sdk** | `pkg/sdk/` | Go client library and workflow builder |
+
+## Execution Lifecycle
+
+### Workflow Creation
+
+1. Client sends YAML definition via `POST /api/v1/workflows`
+2. Parser validates YAML, checks step types, dependencies, timeouts, retry policies
+3. Parser verifies the DAG has no cycles and all dependency references are valid
+4. Workflow is assigned a UUID and persisted to the store
+
+### Execution State Machine
+
+```
+                ┌─────────┐
+                │ pending  │
+                └────┬─────┘
+                     │ RunWorkflow()
+                ┌────▼─────┐
+         ┌──────│ running  │──────┐
+         │      └────┬─────┘      │
+         │           │            │
+    ┌────▼─────┐ ┌───▼──────┐ ┌──▼────────┐
+    │suspended │ │completed │ │  failed   │
+    └────┬─────┘ └──────────┘ └───────────┘
+         │
+         │ ResumeExecution()
+    ┌────▼─────┐
+    │ running  │  (back to running)
+    └──────────┘
+
+    Any non-terminal state ──► cancelled
+```
+
+**Transitions:**
+- `pending → running`: Execution is started
+- `running → completed`: All steps completed successfully
+- `running → failed`: One or more steps failed after retries
+- `running → suspended`: Cost budget exceeded or manual suspension
+- `running → cancelled`: Manual cancellation
+- `suspended → running`: Manual resume or budget increase
+- `suspended → cancelled`: Cancelled while suspended
+
+### Step State Machine
+
+```
+    ┌─────────┐
+    │ pending  │
+    └────┬─────┘
+         │ dependencies met
+    ┌────▼─────┐
+    │  ready   │
+    └────┬─────┘
+         │ dispatched to worker
+    ┌────▼─────┐
+    │ running  │──────────────┐
+    └────┬─────┘              │
+         │                    │
+    ┌────▼─────┐    ┌────────▼──┐
+    │completed │    │  failed   │
+    └──────────┘    └────┬──────┘
+                         │ retry (if attempts remain)
+                    ┌────▼─────┐
+                    │  ready   │  (back to ready)
+                    └──────────┘
+```
+
+Additional step states: `suspended` (budget exceeded), `skipped` (condition not met), `cancelled`.
+
+## Scheduler Tick Loop
+
+The scheduler operates in a tick-based loop:
+
+1. **List step executions** for the current execution
+2. **Check terminal state**: If all steps are terminal, transition execution to completed/failed
+3. **Check cost budget**: If exceeded, suspend the execution
+4. **Find ready steps**: Steps whose dependencies are all completed
+5. **Group by latency class**: `inference`, `io`, `cpu`, `human_approval`
+6. **Dispatch to worker pools**: Each pool has dedicated goroutines sized for its workload profile
+
+## Cost Budget Enforcement
+
+Each workflow can declare a `cost_budget` (USD). During execution:
+
+1. Before each step runs, the executor checks if the budget is exceeded
+2. Each step handler returns its actual cost alongside output
+3. The cost tracker records per-step costs and tracks the running total
+4. If the budget is exceeded, the step (and execution) is suspended
+5. Operators can increase the budget and resume
+
+## Worker Pool Dispatch
+
+Workers are organized into latency-class pools:
+
+| Pool | Default Size | Use Case |
+|------|-------------|----------|
+| `inference` | 2 | LLM API calls (high latency, IO-bound) |
+| `io` | 4 | External API calls, file operations |
+| `cpu` | 2 | Data transformation, merging, evaluation |
+| `human_approval` | 1 | Human-in-the-loop gates |
+
+Pool sizes are configurable via environment variables (`FOUNDRY_INFERENCE_WORKERS`, etc.).
+
+## Adding a New Step Type
+
+1. **Define the type** in `internal/model/workflow.go`:
+   ```go
+   StepTypeMyNew StepType = "my_new"
+   ```
+
+2. **Register in parser** (`internal/parser/yaml.go`): Add the new type to `parseStepType()`
+
+3. **Map to a latency class** in `internal/engine/scheduler.go`: Add a case to `LatencyClass()`
+
+4. **Configure worker pool** in `cmd/foundry/main.go`: Add pool size configuration
+
+5. **Register a handler** via `executor.RegisterHandler("my_handler", handlerFunc)`
+
+## Sequence Diagram: Single Workflow Execution
+
+```
+Client          REST API        Handlers        Store           Scheduler       Executor        Worker Pool
+  │                │               │               │               │               │               │
+  │ POST /workflows│               │               │               │               │               │
+  │───────────────>│               │               │               │               │               │
+  │                │ CreateWorkflow │               │               │               │               │
+  │                │──────────────>│               │               │               │               │
+  │                │               │ Parse YAML    │               │               │               │
+  │                │               │ Validate DAG  │               │               │               │
+  │                │               │ CreateWorkflow│               │               │               │
+  │                │               │──────────────>│               │               │               │
+  │                │  201 Created  │               │               │               │               │
+  │<───────────────│               │               │               │               │               │
+  │                │               │               │               │               │               │
+  │ POST /run      │               │               │               │               │               │
+  │───────────────>│               │               │               │               │               │
+  │                │ RunWorkflow   │               │               │               │               │
+  │                │──────────────>│               │               │               │               │
+  │                │               │ GetWorkflow   │               │               │               │
+  │                │               │──────────────>│               │               │               │
+  │                │               │ NewExecution   │               │               │               │
+  │                │               │ CreateExecution│              │               │               │
+  │                │               │──────────────>│               │               │               │
+  │                │  201 Created  │               │               │               │               │
+  │<───────────────│               │               │               │               │               │
+  │                │               │               │               │               │               │
+  │                │               │               │   Tick()      │               │               │
+  │                │               │               │<──────────────│               │               │
+  │                │               │               │  ready steps  │               │               │
+  │                │               │               │──────────────>│               │               │
+  │                │               │               │               │  Dispatch     │               │
+  │                │               │               │               │──────────────>│               │
+  │                │               │               │               │               │   Execute     │
+  │                │               │               │               │               │──────────────>│
+  │                │               │               │               │               │   handler()   │
+  │                │               │               │               │               │<──────────────│
+  │                │               │               │               │  Update step  │               │
+  │                │               │               │<──────────────│───────────────│               │
+  │                │               │               │               │               │               │
+  │ GET /executions/{id}           │               │               │               │               │
+  │───────────────>│──────────────>│──────────────>│               │               │               │
+  │  200 OK        │               │               │               │               │               │
+  │<───────────────│               │               │               │               │               │
+```
