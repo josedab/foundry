@@ -215,9 +215,19 @@ All error responses return JSON with the following format:
 | `400` | Bad Request | Invalid JSON body, malformed UUID, invalid YAML workflow definition |
 | `401` | Unauthorized | Missing or invalid `Authorization: Bearer <key>` when `FOUNDRY_API_KEY` is set |
 | `404` | Not Found | Workflow or execution ID does not exist |
+| `413` | Payload Too Large | Request body exceeds the 1 MB limit |
 | `415` | Unsupported Media Type | Request `Content-Type` is not `application/json` |
 | `500` | Internal Server Error | Database or internal failure |
-| `503` | Service Unavailable | Health check failed (database unreachable) |
+| `503` | Service Unavailable | Health check failed (database unreachable), or request throttled |
+
+### Request Limits
+
+| Constraint | Value | Details |
+|------------|-------|---------|
+| **Request body size** | 1 MB | Enforced via `http.MaxBytesReader`; returns HTTP `413` if exceeded |
+| **Request timeout** | 30 seconds | Server-side context deadline on every request |
+| **Mutation concurrency** | 100 | `POST`/`DELETE` endpoints are throttled to 100 concurrent requests; excess requests receive HTTP `503` |
+| **Read concurrency** | 200 | `GET` endpoints are throttled to 200 concurrent requests; excess requests receive HTTP `503` |
 
 ### Example: Create & Run
 
