@@ -48,4 +48,5 @@ CREATE INDEX IF NOT EXISTS idx_executions_workflow_id ON executions(workflow_id)
 CREATE INDEX IF NOT EXISTS idx_step_executions_execution_id ON step_executions(execution_id);
 CREATE INDEX IF NOT EXISTS idx_executions_status ON executions(status);
 CREATE INDEX IF NOT EXISTS idx_step_executions_status ON step_executions(status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_step_executions_exec_step ON step_executions(execution_id, step_id);
 `
