@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -51,6 +52,8 @@ func envInt(key string, def int) int {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
 		}
+		slog.Warn("invalid integer for env var, using default",
+			slog.String("key", key), slog.String("value", v), slog.Int("default", def))
 	}
 	return def
 }
@@ -60,6 +63,8 @@ func envBool(key string, def bool) bool {
 		if b, err := strconv.ParseBool(v); err == nil {
 			return b
 		}
+		slog.Warn("invalid boolean for env var, using default",
+			slog.String("key", key), slog.String("value", v), slog.Bool("default", def))
 	}
 	return def
 }
@@ -69,6 +74,8 @@ func envDuration(key string, def time.Duration) time.Duration {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
+		slog.Warn("invalid duration for env var, using default",
+			slog.String("key", key), slog.String("value", v), slog.String("default", def.String()))
 	}
 	return def
 }
