@@ -78,13 +78,14 @@ return nil, fmt.Errorf("workflow %s not found", workflowID)
 }
 
 exec := model.NewExecution(wf.ID, wf.CostBudget, input)
-if err := exec.Transition(model.ExecutionRunning); err != nil {
-return nil, fmt.Errorf("transitioning execution to running: %w", err)
-}
-
 if err := h.store.CreateExecution(ctx, exec); err != nil {
 return nil, fmt.Errorf("storing execution: %w", err)
 }
+
+if err := h.scheduler.ScheduleExecution(ctx, exec, wf); err != nil {
+return nil, fmt.Errorf("scheduling execution: %w", err)
+}
+
 observability.ExecutionsStarted.Inc()
 observability.ActiveExecutions.Inc()
 return exec, nil
