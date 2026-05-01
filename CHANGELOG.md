@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Health endpoint now performs actual database ping instead of returning hardcoded status
 - HTTP server errors no longer call `os.Exit(1)`, allowing deferred cleanup to run
-- Removed duplicate `MaxBytesReader` body size check in workflow creation endpoint
+- Applied consistent `MaxBytesReader` body size check to both workflow creation and execution endpoints
 
 ### Changed
 - `RunWorkflow` handler now calls `ScheduleExecution` to initialize step executions
