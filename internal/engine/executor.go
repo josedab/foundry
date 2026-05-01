@@ -78,7 +78,10 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			if exceeded {
 				e.logger.Warn("budget exceeded, suspending step",
 					slog.String("step_id", step.ID))
-				_ = TransitionStep(se, model.StepSuspended)
+				if err := TransitionStep(se, model.StepSuspended); err != nil {
+					e.logger.Error("failed to transition step to suspended",
+						slog.String("step_id", step.ID), slog.String("error", err.Error()))
+				}
 				return e.store.UpdateStepExecution(ctx, se)
 			}
 		}
@@ -88,7 +91,10 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			se.Output = output
 			se.ActualCost = stepCost
 			e.tracker.RecordCost(exec.ID, step.ID, stepCost)
-			_ = TransitionStep(se, model.StepCompleted)
+			if err := TransitionStep(se, model.StepCompleted); err != nil {
+				e.logger.Error("failed to transition step to completed",
+					slog.String("step_id", step.ID), slog.String("error", err.Error()))
+			}
 			return e.store.UpdateStepExecution(ctx, se)
 		}
 
@@ -112,7 +118,10 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 				case <-time.After(backoff):
 				case <-ctx.Done():
 					se.ErrorMessage = ctx.Err().Error()
-					_ = TransitionStep(se, model.StepFailed)
+					if err := TransitionStep(se, model.StepFailed); err != nil {
+						e.logger.Error("failed to transition step to failed",
+							slog.String("step_id", step.ID), slog.String("error", err.Error()))
+					}
 					return e.store.UpdateStepExecution(ctx, se)
 				}
 			}
@@ -120,7 +129,10 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 	}
 
 	se.ErrorMessage = lastErr.Error()
-	_ = TransitionStep(se, model.StepFailed)
+	if err := TransitionStep(se, model.StepFailed); err != nil {
+		e.logger.Error("failed to transition step to failed",
+			slog.String("step_id", se.StepID), slog.String("error", err.Error()))
+	}
 	return e.store.UpdateStepExecution(ctx, se)
 }
 

@@ -124,9 +124,15 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 
 	if allDone {
 		if anyFailed {
-			_ = TransitionExecution(exec, model.ExecutionFailed)
+			if err := TransitionExecution(exec, model.ExecutionFailed); err != nil {
+			s.logger.Error("failed to transition execution to failed",
+				slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+		}
 		} else {
-			_ = TransitionExecution(exec, model.ExecutionCompleted)
+			if err := TransitionExecution(exec, model.ExecutionCompleted); err != nil {
+				s.logger.Error("failed to transition execution to completed",
+					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+			}
 		}
 		return nil, s.store.UpdateExecution(ctx, exec)
 	}
@@ -137,7 +143,10 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 		if exceeded {
 			s.logger.Warn("cost budget exceeded, suspending execution",
 				slog.String("execution_id", exec.ID))
-			_ = TransitionExecution(exec, model.ExecutionSuspended)
+			if err := TransitionExecution(exec, model.ExecutionSuspended); err != nil {
+				s.logger.Error("failed to transition execution to suspended",
+					slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+			}
 			return nil, s.store.UpdateExecution(ctx, exec)
 		}
 	}
