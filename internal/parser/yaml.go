@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/foundry-ai/foundry/internal/dag"
 	"github.com/foundry-ai/foundry/internal/model"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -146,6 +147,12 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 				return nil, fmt.Errorf("step %s depends on unknown step %s", s.ID, dep)
 			}
 		}
+	}
+
+	// Detect cycles using DAG
+	tempWf := &model.Workflow{Steps: steps}
+	if _, err := dag.BuildFromWorkflow(tempWf); err != nil {
+		return nil, fmt.Errorf("dependency cycle: %w", err)
 	}
 
 	now := time.Now().UTC()
