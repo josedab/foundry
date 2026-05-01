@@ -79,6 +79,9 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 	if raw.Name == "" {
 		return nil, fmt.Errorf("workflow name is required")
 	}
+	if raw.CostBudget < 0 {
+		return nil, fmt.Errorf("cost_budget must be non-negative")
+	}
 	if len(raw.Steps) == 0 {
 		return nil, fmt.Errorf("workflow must have at least one step")
 	}
@@ -97,6 +100,10 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 			return nil, fmt.Errorf("duplicate step id: %s", rs.ID)
 		}
 		stepIDs[rs.ID] = true
+
+		if rs.Handler == "" {
+			return nil, fmt.Errorf("step %s: handler is required", rs.ID)
+		}
 
 		stepType, err := parseStepType(rs.Type)
 		if err != nil {
