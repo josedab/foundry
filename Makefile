@@ -1,4 +1,4 @@
-.PHONY: build test lint clean run docker-build docker-up docker-down
+.PHONY: build test lint clean run docker-build docker-up docker-down fmt
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -16,7 +16,11 @@ test-coverage:
 	$(GO) tool cover -html=coverage.out -o coverage.html
 
 lint:
-	$(GO) vet ./...
+	golangci-lint run ./...
+
+fmt:
+	gofmt -w -s .
+	goimports -w .
 
 clean:
 	rm -rf bin/ coverage.out coverage.html foundry.db
