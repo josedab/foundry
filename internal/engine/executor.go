@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -42,6 +43,8 @@ func (e *Executor) RegisterHandler(name string, h StepHandler) {
 func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step model.Step, se *model.StepExecution) error {
 	handler, ok := e.handlers[step.Handler]
 	if !ok {
+		e.logger.Warn("no handler registered, using default",
+			slog.String("handler", step.Handler), slog.String("step_id", step.ID))
 		handler = defaultHandler
 	}
 
@@ -158,5 +161,10 @@ func (e *Executor) ResumeStep(ctx context.Context, se *model.StepExecution) erro
 }
 
 func defaultHandler(_ context.Context, step model.Step, _ []byte) ([]byte, float64, error) {
-	return []byte(fmt.Sprintf(`{"handler":"%s","status":"completed"}`, step.Handler)), 0, nil
+	resp := map[string]string{"handler": step.Handler, "status": "completed"}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return nil, 0, fmt.Errorf("marshaling default response: %w", err)
+	}
+	return out, 0, nil
 }
