@@ -125,6 +125,7 @@ The scheduler operates in a tick-based loop:
 4. **Find ready steps**: Steps whose dependencies are all completed
 5. **Group by latency class**: `inference`, `io`, `cpu`, `human_approval`
 6. **Dispatch to worker pools**: Each pool has dedicated goroutines sized for its workload profile
+7. **Throttle dispatch**: At most `maxDispatchPerTick` (50) steps are dispatched per tick cycle. With a 100 ms tick interval this creates a ceiling of ~500 step dispatches per second, preventing worker pool queue exhaustion under large fan-out workflows
 
 ## Cost Budget Enforcement
 
@@ -146,8 +147,9 @@ Workers are organized into latency-class pools:
 | `io` | 4 | External API calls, file operations |
 | `cpu` | 2 | Data transformation, merging, evaluation |
 | `human_approval` | 1 | Human-in-the-loop gates |
+| `default` | 2 | Fallback for unrecognized step types |
 
-Pool sizes are configurable via environment variables (`FOUNDRY_INFERENCE_WORKERS`, etc.).
+Pool sizes are configurable via environment variables (`FOUNDRY_INFERENCE_WORKERS`, etc.). Steps with an unknown `type` are routed to the `default` pool so they still execute rather than being silently dropped.
 
 ## Adding a New Step Type
 
