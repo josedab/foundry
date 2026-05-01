@@ -16,12 +16,14 @@ type Store interface {
 	CreateWorkflow(ctx context.Context, wf *model.Workflow) error
 	GetWorkflow(ctx context.Context, id string) (*model.Workflow, error)
 	ListWorkflows(ctx context.Context, limit, offset int) ([]*model.Workflow, error)
+	CountWorkflows(ctx context.Context) (int64, error)
 
 	// Executions
 	CreateExecution(ctx context.Context, exec *model.Execution) error
 	GetExecution(ctx context.Context, id string) (*model.Execution, error)
 	UpdateExecution(ctx context.Context, exec *model.Execution) error
 	ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error)
+	CountExecutions(ctx context.Context) (int64, error)
 
 	// Step Executions
 	CreateStepExecution(ctx context.Context, se *model.StepExecution) error

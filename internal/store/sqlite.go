@@ -98,6 +98,12 @@ func (s *SQLiteStore) ListWorkflows(ctx context.Context, limit, offset int) ([]*
 	return workflows, rows.Err()
 }
 
+func (s *SQLiteStore) CountWorkflows(ctx context.Context) (int64, error) {
+	var count int64
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflows`).Scan(&count)
+	return count, err
+}
+
 func (s *SQLiteStore) CreateExecution(ctx context.Context, exec *model.Execution) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO executions (id, workflow_id, status, total_cost, cost_budget, input, started_at, completed_at, created_at, updated_at)
@@ -177,6 +183,12 @@ func (s *SQLiteStore) ListExecutions(ctx context.Context, workflowID string, lim
 		execs = append(execs, exec)
 	}
 	return execs, rows.Err()
+}
+
+func (s *SQLiteStore) CountExecutions(ctx context.Context) (int64, error) {
+	var count int64
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM executions`).Scan(&count)
+	return count, err
 }
 
 func (s *SQLiteStore) CreateStepExecution(ctx context.Context, se *model.StepExecution) error {
