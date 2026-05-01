@@ -224,14 +224,9 @@ func sanitizeDSN(dsn string) string {
 
 // findStepExecution finds the StepExecution for a given execution and step ID.
 func findStepExecution(ctx context.Context, db store.Store, executionID, stepID string) (*model.StepExecution, error) {
-	stepExecs, err := db.ListStepExecutions(ctx, executionID)
+	se, err := db.GetStepExecutionByStepID(ctx, executionID, stepID)
 	if err != nil {
-		return nil, fmt.Errorf("listing step executions: %w", err)
+		return nil, fmt.Errorf("finding step execution for step %s: %w", stepID, err)
 	}
-	for _, se := range stepExecs {
-		if se.StepID == stepID {
-			return se, nil
-		}
-	}
-	return nil, fmt.Errorf("step execution not found for step %s", stepID)
+	return se, nil
 }
