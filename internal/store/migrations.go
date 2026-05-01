@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS workflows (
 
 CREATE TABLE IF NOT EXISTS executions (
     id          TEXT PRIMARY KEY,
-    workflow_id TEXT NOT NULL,
+    workflow_id TEXT NOT NULL REFERENCES workflows(id),
     status      TEXT NOT NULL DEFAULT 'pending',
     total_cost  REAL NOT NULL DEFAULT 0,
     cost_budget REAL NOT NULL DEFAULT 0,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS executions (
 
 CREATE TABLE IF NOT EXISTS step_executions (
     id            TEXT PRIMARY KEY,
-    execution_id  TEXT NOT NULL,
+    execution_id  TEXT NOT NULL REFERENCES executions(id),
     step_id       TEXT NOT NULL,
     status        TEXT NOT NULL DEFAULT 'pending',
     attempt       INTEGER NOT NULL DEFAULT 1,
