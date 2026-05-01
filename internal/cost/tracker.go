@@ -1,23 +1,64 @@
 package cost
 
 import (
+	"context"
 	"fmt"
 	"sync"
+	"time"
 )
+
+// entryTTL is the duration after which idle cost entries are evicted.
+const entryTTL = 1 * time.Hour
 
 // Tracker tracks per-step and per-execution costs and enforces budgets.
 type Tracker struct {
-	mu       sync.RWMutex
-	costs    map[string]map[string]float64 // executionID -> stepID -> cost
-	budgets  map[string]float64            // executionID -> budget
+	mu        sync.RWMutex
+	costs     map[string]map[string]float64 // executionID -> stepID -> cost
+	budgets   map[string]float64            // executionID -> budget
+	lastTouch map[string]time.Time          // executionID -> last activity time
 }
 
 // NewTracker creates a new cost tracker.
 func NewTracker() *Tracker {
 	return &Tracker{
-		costs:   make(map[string]map[string]float64),
-		budgets: make(map[string]float64),
+		costs:     make(map[string]map[string]float64),
+		budgets:   make(map[string]float64),
+		lastTouch: make(map[string]time.Time),
 	}
+}
+
+// StartEviction starts a background goroutine that evicts entries older than
+// entryTTL. It stops when the context is cancelled.
+func (t *Tracker) StartEviction(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				t.evictExpired()
+			}
+		}
+	}()
+}
+
+func (t *Tracker) evictExpired() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cutoff := time.Now().Add(-entryTTL)
+	for id, ts := range t.lastTouch {
+		if ts.Before(cutoff) {
+			delete(t.costs, id)
+			delete(t.budgets, id)
+			delete(t.lastTouch, id)
+		}
+	}
+}
+
+func (t *Tracker) touch(executionID string) {
+	t.lastTouch[executionID] = time.Now()
 }
 
 // SetBudget sets a cost budget for an execution. Budget must be positive.
@@ -28,6 +69,7 @@ func (t *Tracker) SetBudget(executionID string, budget float64) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.budgets[executionID] = budget
+	t.touch(executionID)
 	return nil
 }
 
@@ -42,6 +84,7 @@ func (t *Tracker) RecordCost(executionID, stepID string, cost float64) error {
 		t.costs[executionID] = make(map[string]float64)
 	}
 	t.costs[executionID][stepID] += cost
+	t.touch(executionID)
 	return nil
 }
 

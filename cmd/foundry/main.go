@@ -86,6 +86,7 @@ logger.Info("database migrations complete")
 
 // Cost tracker
 tracker := cost.NewTracker()
+tracker.StartEviction(ctx)
 
 // Scheduler and executor
 scheduler := engine.NewScheduler(db, tracker, logger)
