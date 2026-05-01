@@ -137,20 +137,22 @@ go func() {
 		case <-tickCtx.Done():
 			return
 		case <-ticker.C:
-			runningExecs, err := db.ListRunningExecutions(tickCtx)
+			tickDeadline, tickDeadlineCancel := context.WithTimeout(tickCtx, 5*time.Second)
+			runningExecs, err := db.ListRunningExecutions(tickDeadline)
 			if err != nil {
+				tickDeadlineCancel()
 				logger.Error("tick: failed to list running executions", slog.String("error", err.Error()))
 				continue
 			}
 			for _, exec := range runningExecs {
-				wf, err := db.GetWorkflow(tickCtx, exec.WorkflowID)
+				wf, err := db.GetWorkflow(tickDeadline, exec.WorkflowID)
 				if err != nil {
 					logger.Error("tick: failed to get workflow",
 						slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
 					continue
 				}
 				dispatchStart := time.Now()
-				dispatched, err := scheduler.Tick(tickCtx, exec, wf)
+				dispatched, err := scheduler.Tick(tickDeadline, exec, wf)
 				if err != nil {
 					logger.Error("tick: scheduler error",
 						slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
@@ -186,6 +188,7 @@ go func() {
 					}
 				}
 			}
+			tickDeadlineCancel()
 		}
 	}
 }()
