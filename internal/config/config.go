@@ -37,7 +37,36 @@ func Load() *Config {
 		HumanApprovalWorkers: envInt("FOUNDRY_HUMAN_APPROVAL_WORKERS", 1),
 		LogLevel:             envStr("FOUNDRY_LOG_LEVEL", "info"),
 	}
+	cfg.validate()
 	return cfg
+}
+
+// validate clamps configuration values to safe bounds.
+func (c *Config) validate() {
+	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
+		slog.Warn("invalid HTTP port, using default", slog.Int("port", c.HTTPPort))
+		c.HTTPPort = 8080
+	}
+	if c.GRPCPort < 1 || c.GRPCPort > 65535 {
+		slog.Warn("invalid gRPC port, using default", slog.Int("port", c.GRPCPort))
+		c.GRPCPort = 9090
+	}
+	clampWorkers := func(name string, val *int, def int) {
+		if *val < 1 || *val > 1000 {
+			slog.Warn("invalid worker count, using default",
+				slog.String("pool", name), slog.Int("value", *val))
+			*val = def
+		}
+	}
+	clampWorkers("inference", &c.InferenceWorkers, 2)
+	clampWorkers("io", &c.IOWorkers, 4)
+	clampWorkers("cpu", &c.CPUWorkers, 2)
+	clampWorkers("human_approval", &c.HumanApprovalWorkers, 1)
+	if c.ShutdownTimeout < time.Second || c.ShutdownTimeout > 5*time.Minute {
+		slog.Warn("invalid shutdown timeout, using default",
+			slog.String("value", c.ShutdownTimeout.String()))
+		c.ShutdownTimeout = 30 * time.Second
+	}
 }
 
 func envStr(key, def string) string {
