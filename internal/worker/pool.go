@@ -92,8 +92,12 @@ func (pm *PoolManager) Submit(latencyClass string, task *Task) error {
 	if pool == nil {
 		return fmt.Errorf("no worker pool available for latency class %q", latencyClass)
 	}
-	pool.queue <- task
-	return nil
+	select {
+	case pool.queue <- task:
+		return nil
+	default:
+		return fmt.Errorf("worker pool %q is full (capacity: %d)", pool.Name, cap(pool.queue))
+	}
 }
 
 // PoolStats returns current stats for all pools.
