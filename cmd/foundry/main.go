@@ -16,6 +16,7 @@ import (
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
 "github.com/foundry-ai/foundry/internal/model"
+"github.com/foundry-ai/foundry/internal/observability"
 "github.com/foundry-ai/foundry/internal/store"
 "github.com/foundry-ai/foundry/internal/telemetry"
 "github.com/foundry-ai/foundry/internal/worker"
@@ -104,6 +105,23 @@ poolSizes := map[string]int{
 pools := worker.NewPoolManager(logger, poolSizes)
 pools.Start(ctx)
 defer pools.Stop()
+
+// Periodically update Prometheus pool metrics
+go func() {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			for name, stat := range pools.PoolStats() {
+				observability.WorkerPoolSize.WithLabelValues(name).Set(float64(stat.Size))
+				observability.WorkerQueueDepth.WithLabelValues(name).Set(float64(stat.QueueLen))
+			}
+		}
+	}
+}()
 
 // Handlers
 handlers := api.NewHandlers(db, scheduler, executor, tracker, pools, logger)
