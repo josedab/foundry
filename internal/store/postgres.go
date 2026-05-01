@@ -146,11 +146,21 @@ func (s *PostgresStore) UpdateExecution(ctx context.Context, exec *model.Executi
 }
 
 func (s *PostgresStore) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
-		 FROM executions WHERE workflow_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
-		workflowID, limit, offset,
-	)
+	var rows *sql.Rows
+	var err error
+	if workflowID == "" {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
+			 FROM executions ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+			limit, offset,
+		)
+	} else {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
+			 FROM executions WHERE workflow_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
+			workflowID, limit, offset,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}

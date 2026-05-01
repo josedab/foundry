@@ -147,11 +147,21 @@ func (s *SQLiteStore) UpdateExecution(ctx context.Context, exec *model.Execution
 }
 
 func (s *SQLiteStore) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
-		 FROM executions WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-		workflowID, limit, offset,
-	)
+	var rows *sql.Rows
+	var err error
+	if workflowID == "" {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
+			 FROM executions ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+			limit, offset,
+		)
+	} else {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
+			 FROM executions WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+			workflowID, limit, offset,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
