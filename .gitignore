@@ -1,4 +1,6 @@
 # Binaries
+/foundry
+/sdk
 /bin/
 *.exe
 *.dll
