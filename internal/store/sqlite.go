@@ -27,6 +27,7 @@ func NewSQLiteStore(path string) (*SQLiteStore, error) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		return nil, fmt.Errorf("setting WAL mode: %w", err)
 	}
+	db.SetMaxOpenConns(1)
 	return &SQLiteStore{db: db}, nil
 }
 
