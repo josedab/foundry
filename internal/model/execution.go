@@ -48,6 +48,20 @@ type StepExecution struct {
 	CompletedAt  *time.Time `json:"completed_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
+
+	// previousUpdatedAt holds the UpdatedAt value before the last Transition call,
+	// used for optimistic locking in the store layer.
+	previousUpdatedAt time.Time
+}
+
+// PreviousUpdatedAt returns the UpdatedAt value before the last Transition.
+func (se *StepExecution) PreviousUpdatedAt() time.Time {
+	return se.previousUpdatedAt
+}
+
+// ResetOptimisticLock clears the previous updated_at after a successful persist.
+func (se *StepExecution) ResetOptimisticLock() {
+	se.previousUpdatedAt = time.Time{}
 }
 
 // Execution represents a running instance of a workflow.
@@ -64,6 +78,20 @@ type Execution struct {
 	CompletedAt *time.Time      `json:"completed_at,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
+
+	// previousUpdatedAt holds the UpdatedAt value before the last Transition call,
+	// used for optimistic locking in the store layer.
+	previousUpdatedAt time.Time
+}
+
+// PreviousUpdatedAt returns the UpdatedAt value before the last Transition.
+func (e *Execution) PreviousUpdatedAt() time.Time {
+	return e.previousUpdatedAt
+}
+
+// ResetOptimisticLock clears the previous updated_at after a successful persist.
+func (e *Execution) ResetOptimisticLock() {
+	e.previousUpdatedAt = time.Time{}
 }
 
 // NewExecution creates a new workflow execution.
@@ -135,6 +163,10 @@ func (e *Execution) Transition(to ExecutionStatus) error {
 	if !e.CanTransition(to) {
 		return fmt.Errorf("invalid execution transition: %s -> %s", e.Status, to)
 	}
+	// Only capture on first transition since last persist to support chained transitions.
+	if e.previousUpdatedAt.IsZero() {
+		e.previousUpdatedAt = e.UpdatedAt
+	}
 	e.Status = to
 	e.UpdatedAt = time.Now().UTC()
 	now := time.Now().UTC()
@@ -165,6 +197,9 @@ func (se *StepExecution) CanTransitionStep(to StepStatus) bool {
 func (se *StepExecution) TransitionStep(to StepStatus) error {
 	if !se.CanTransitionStep(to) {
 		return fmt.Errorf("invalid step transition: %s -> %s", se.Status, to)
+	}
+	if se.previousUpdatedAt.IsZero() {
+		se.previousUpdatedAt = se.UpdatedAt
 	}
 	se.Status = to
 	se.UpdatedAt = time.Now().UTC()
