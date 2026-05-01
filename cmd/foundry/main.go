@@ -15,6 +15,7 @@ import (
 "github.com/foundry-ai/foundry/internal/config"
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
+"github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/store"
 "github.com/foundry-ai/foundry/internal/telemetry"
 "github.com/foundry-ai/foundry/internal/worker"
@@ -98,6 +99,7 @@ poolSizes := map[string]int{
 "io":             cfg.IOWorkers,
 "cpu":            cfg.CPUWorkers,
 "human_approval": cfg.HumanApprovalWorkers,
+"default":        2,
 }
 pools := worker.NewPoolManager(logger, poolSizes)
 pools.Start(ctx)
@@ -105,6 +107,68 @@ defer pools.Stop()
 
 // Handlers
 handlers := api.NewHandlers(db, scheduler, executor, tracker, pools, logger)
+
+// Execution tick loop
+tickCtx, tickCancel := context.WithCancel(ctx)
+defer tickCancel()
+go func() {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-tickCtx.Done():
+			return
+		case <-ticker.C:
+			runningExecs, err := db.ListRunningExecutions(tickCtx)
+			if err != nil {
+				logger.Error("tick: failed to list running executions", slog.String("error", err.Error()))
+				continue
+			}
+			for _, exec := range runningExecs {
+				wf, err := db.GetWorkflow(tickCtx, exec.WorkflowID)
+				if err != nil {
+					logger.Error("tick: failed to get workflow",
+						slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+					continue
+				}
+				dispatched, err := scheduler.Tick(tickCtx, exec, wf)
+				if err != nil {
+					logger.Error("tick: scheduler error",
+						slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
+					continue
+				}
+				for class, steps := range dispatched {
+					for _, step := range steps {
+						step := step
+						execID := exec.ID
+						task := &worker.Task{
+							ExecutionID: execID,
+							Step:        step,
+							Handler: func(taskCtx context.Context, t *worker.Task) error {
+								e, err := db.GetExecution(taskCtx, t.ExecutionID)
+								if err != nil {
+									return err
+								}
+								se, err := findStepExecution(taskCtx, db, t.ExecutionID, t.Step.ID)
+								if err != nil {
+									return err
+								}
+								return executor.Execute(taskCtx, e, t.Step, se)
+							},
+						}
+						if err := pools.Submit(class, task); err != nil {
+							logger.Warn("tick: failed to submit step",
+								slog.String("step_id", step.ID),
+								slog.String("class", class),
+								slog.String("error", err.Error()))
+						}
+					}
+				}
+			}
+		}
+	}
+}()
+logger.Info("execution tick loop started")
 
 // REST server
 restServer := api.NewRESTServer(handlers, logger)
@@ -117,19 +181,25 @@ WriteTimeout:      15 * time.Second,
 IdleTimeout:       60 * time.Second,
 }
 
+httpErrCh := make(chan error, 1)
 go func() {
 logger.Info("HTTP server starting", slog.Int("port", cfg.HTTPPort))
 if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-logger.Error("HTTP server failed", slog.String("error", err.Error()))
-os.Exit(1)
+httpErrCh <- err
 }
 }()
 
 // Graceful shutdown
 sigCh := make(chan os.Signal, 1)
 signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-sig := <-sigCh
+select {
+case sig := <-sigCh:
 logger.Info("shutting down", slog.String("signal", sig.String()))
+case err := <-httpErrCh:
+logger.Error("HTTP server failed, shutting down", slog.String("error", err.Error()))
+}
+
+tickCancel()
 
 shutdownCtx, cancel := context.WithTimeout(ctx, cfg.ShutdownTimeout)
 defer cancel()
@@ -150,4 +220,18 @@ func sanitizeDSN(dsn string) string {
 		u.User = url.User("***")
 	}
 	return u.String()
+}
+
+// findStepExecution finds the StepExecution for a given execution and step ID.
+func findStepExecution(ctx context.Context, db store.Store, executionID, stepID string) (*model.StepExecution, error) {
+	stepExecs, err := db.ListStepExecutions(ctx, executionID)
+	if err != nil {
+		return nil, fmt.Errorf("listing step executions: %w", err)
+	}
+	for _, se := range stepExecs {
+		if se.StepID == stepID {
+			return se, nil
+		}
+	}
+	return nil, fmt.Errorf("step execution not found for step %s", stepID)
 }
