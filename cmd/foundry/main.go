@@ -149,6 +149,7 @@ go func() {
 						slog.String("execution_id", exec.ID), slog.String("error", err.Error()))
 					continue
 				}
+				dispatchStart := time.Now()
 				dispatched, err := scheduler.Tick(tickCtx, exec, wf)
 				if err != nil {
 					logger.Error("tick: scheduler error",
@@ -179,6 +180,8 @@ go func() {
 								slog.String("step_id", step.ID),
 								slog.String("class", class),
 								slog.String("error", err.Error()))
+						} else {
+							observability.StepDispatchLatency.Observe(time.Since(dispatchStart).Seconds())
 						}
 					}
 				}
