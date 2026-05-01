@@ -101,6 +101,10 @@ func (s *Scheduler) ScheduleExecution(ctx context.Context, exec *model.Execution
 	return s.store.UpdateExecution(ctx, exec)
 }
 
+// maxDispatchPerTick caps the number of steps dispatched in a single Tick
+// to prevent exhausting the worker pool queue.
+const maxDispatchPerTick = 50
+
 // Tick performs one scheduling cycle: finds ready steps and returns them
 // grouped by latency class.
 func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *model.Workflow) (map[string][]model.Step, error) {
@@ -161,9 +165,14 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 
 	ready := s.ReadySteps(workflow, stepExecs)
 	dispatched := make(map[string][]model.Step)
+	count := 0
 	for _, step := range ready {
+		if count >= maxDispatchPerTick {
+			break
+		}
 		class := LatencyClass(step.Type)
 		dispatched[class] = append(dispatched[class], step)
+		count++
 	}
 
 	return dispatched, nil
