@@ -39,8 +39,8 @@ func (s *Scheduler) ReadySteps(workflow *model.Workflow, stepExecs []*model.Step
 	var ready []model.Step
 	for _, step := range workflow.Steps {
 		status, exists := statusMap[step.ID]
-		if exists && status != model.StepPending {
-			continue // already processed or in progress
+		if exists && (status == model.StepReady || status == model.StepRunning || IsStepTerminal(status)) {
+			continue // skip already-dispatched, running, or terminal steps
 		}
 
 		allDepsCompleted := true
@@ -172,9 +172,25 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 	ready := s.ReadySteps(workflow, stepExecs)
 	dispatched := make(map[string][]model.Step)
 	count := 0
+
+	// Build stepID -> StepExecution lookup for transition
+	seMap := make(map[string]*model.StepExecution, len(stepExecs))
+	for _, se := range stepExecs {
+		seMap[se.StepID] = se
+	}
+
 	for _, step := range ready {
 		if count >= maxDispatchPerTick {
 			break
+		}
+		// Transition to StepReady to prevent double-dispatch on next tick
+		if se, ok := seMap[step.ID]; ok {
+			if err := TransitionStep(se, model.StepReady); err == nil {
+				if updateErr := s.store.UpdateStepExecution(ctx, se); updateErr != nil {
+					s.logger.Warn("failed to mark step as ready",
+						slog.String("step_id", step.ID), slog.String("error", updateErr.Error()))
+				}
+			}
 		}
 		class := LatencyClass(step.Type)
 		dispatched[class] = append(dispatched[class], step)
