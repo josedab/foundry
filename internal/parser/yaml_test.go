@@ -102,22 +102,27 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestParse_EmptyName(t *testing.T) {
-	_, err := Parse([]byte(`
+func TestParse_ErrorCases(t *testing.T) {
+	tests := []struct {
+		name  string
+		yaml  string
+		desc  string
+	}{
+		{
+			name: "empty name",
+			yaml: `
 version: "1.0"
 steps:
   - id: step1
     name: Step 1
     type: io
     handler: test
-`))
-	if err == nil {
-		t.Fatal("expected error for empty workflow name")
-	}
-}
-
-func TestParse_DuplicateStepID(t *testing.T) {
-	_, err := Parse([]byte(`
+`,
+			desc: "expected error for empty workflow name",
+		},
+		{
+			name: "duplicate step ID",
+			yaml: `
 name: test
 steps:
   - id: step1
@@ -128,14 +133,12 @@ steps:
     name: Step 1 again
     type: io
     handler: test
-`))
-	if err == nil {
-		t.Fatal("expected error for duplicate step ID")
-	}
-}
-
-func TestParse_InvalidDependency(t *testing.T) {
-	_, err := Parse([]byte(`
+`,
+			desc: "expected error for duplicate step ID",
+		},
+		{
+			name: "invalid dependency",
+			yaml: `
 name: test
 steps:
   - id: step1
@@ -144,22 +147,29 @@ steps:
     handler: test
     dependencies:
       - nonexistent
-`))
-	if err == nil {
-		t.Fatal("expected error for invalid dependency")
-	}
-}
-
-func TestParse_InvalidStepType(t *testing.T) {
-	_, err := Parse([]byte(`
+`,
+			desc: "expected error for invalid dependency",
+		},
+		{
+			name: "invalid step type",
+			yaml: `
 name: test
 steps:
   - id: step1
     name: Step 1
     type: magic
     handler: test
-`))
-	if err == nil {
-		t.Fatal("expected error for invalid step type")
+`,
+			desc: "expected error for invalid step type",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(tt.yaml))
+			if err == nil {
+				t.Fatal(tt.desc)
+			}
+		})
 	}
 }
