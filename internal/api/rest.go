@@ -1,8 +1,8 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -67,8 +67,15 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 		r.Get("/stats", s.stats)
 	})
 
-	// Prometheus metrics
-	r.Handle("/metrics", promhttp.Handler())
+	// Prometheus metrics (behind API key auth if configured)
+	if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(apiKeyAuth(apiKey))
+			r.Handle("/metrics", promhttp.Handler())
+		})
+	} else {
+		r.Handle("/metrics", promhttp.Handler())
+	}
 
 	return s
 }
@@ -76,13 +83,6 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 // Router returns the chi router for use with http.Server.
 func (s *RESTServer) Router() http.Handler {
 	return s.router
-}
-
-// Serve starts the HTTP server.
-func (s *RESTServer) Serve(port int) error {
-	addr := fmt.Sprintf(":%d", port)
-	s.logger.Info("REST server starting", slog.String("addr", addr))
-	return http.ListenAndServe(addr, s.router)
 }
 
 // maxBodySize is the maximum allowed request body size (1 MB).
@@ -231,6 +231,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -245,7 +246,7 @@ func apiKeyAuth(expectedKey string) func(http.Handler) http.Handler {
 				return
 			}
 			token := strings.TrimPrefix(auth, "Bearer ")
-			if token == auth || token != expectedKey {
+			if token == auth || subtle.ConstantTimeCompare([]byte(token), []byte(expectedKey)) != 1 {
 				writeError(w, r, http.StatusUnauthorized, "invalid API key")
 				return
 			}
