@@ -6,6 +6,7 @@ linters:
     - unused
     - ineffassign
     - gocritic
+    - gosec
 
 linters-settings:
   errcheck:
