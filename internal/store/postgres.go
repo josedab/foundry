@@ -270,6 +270,34 @@ func (s *PostgresStore) GetStepExecution(ctx context.Context, id string) (*model
 	return se, nil
 }
 
+func (s *PostgresStore) GetStepExecutionByStepID(ctx context.Context, executionID, stepID string) (*model.StepExecution, error) {
+	se := &model.StepExecution{}
+	var input, output sql.NullString
+	var startedAt, completedAt sql.NullTime
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, execution_id, step_id, status, attempt, actual_cost, input, output, error_message, started_at, completed_at, created_at, updated_at
+		 FROM step_executions WHERE execution_id = $1 AND step_id = $2`, executionID, stepID,
+	).Scan(&se.ID, &se.ExecutionID, &se.StepID, &se.Status, &se.Attempt, &se.ActualCost,
+		&input, &output, &se.ErrorMessage, &startedAt, &completedAt, &se.CreatedAt, &se.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if input.Valid {
+		se.Input = []byte(input.String)
+	}
+	if output.Valid {
+		se.Output = []byte(output.String)
+	}
+	if startedAt.Valid {
+		se.StartedAt = &startedAt.Time
+	}
+	if completedAt.Valid {
+		se.CompletedAt = &completedAt.Time
+	}
+	return se, nil
+}
+
 func (s *PostgresStore) UpdateStepExecution(ctx context.Context, se *model.StepExecution) error {
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE step_executions SET status=$1, attempt=$2, actual_cost=$3, output=$4, error_message=$5, started_at=$6, completed_at=$7, updated_at=$8

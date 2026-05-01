@@ -33,6 +33,7 @@ type Store interface {
 	// Step Executions
 	CreateStepExecution(ctx context.Context, se *model.StepExecution) error
 	GetStepExecution(ctx context.Context, id string) (*model.StepExecution, error)
+	GetStepExecutionByStepID(ctx context.Context, executionID, stepID string) (*model.StepExecution, error)
 	UpdateStepExecution(ctx context.Context, se *model.StepExecution) error
 	ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error)
 

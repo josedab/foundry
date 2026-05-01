@@ -263,6 +263,34 @@ func (s *SQLiteStore) GetStepExecution(ctx context.Context, id string) (*model.S
 	return se, nil
 }
 
+func (s *SQLiteStore) GetStepExecutionByStepID(ctx context.Context, executionID, stepID string) (*model.StepExecution, error) {
+	se := &model.StepExecution{}
+	var input, output sql.NullString
+	var startedAt, completedAt sql.NullTime
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, execution_id, step_id, status, attempt, actual_cost, input, output, error_message, started_at, completed_at, created_at, updated_at
+		 FROM step_executions WHERE execution_id = ? AND step_id = ?`, executionID, stepID,
+	).Scan(&se.ID, &se.ExecutionID, &se.StepID, &se.Status, &se.Attempt, &se.ActualCost,
+		&input, &output, &se.ErrorMessage, &startedAt, &completedAt, &se.CreatedAt, &se.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if input.Valid {
+		se.Input = []byte(input.String)
+	}
+	if output.Valid {
+		se.Output = []byte(output.String)
+	}
+	if startedAt.Valid {
+		se.StartedAt = &startedAt.Time
+	}
+	if completedAt.Valid {
+		se.CompletedAt = &completedAt.Time
+	}
+	return se, nil
+}
+
 func (s *SQLiteStore) UpdateStepExecution(ctx context.Context, se *model.StepExecution) error {
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE step_executions SET status=?, attempt=?, actual_cost=?, output=?, error_message=?, started_at=?, completed_at=?, updated_at=?
