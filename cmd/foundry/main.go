@@ -107,11 +107,12 @@ handlers := api.NewHandlers(db, scheduler, executor, tracker, pools, logger)
 // REST server
 restServer := api.NewRESTServer(handlers, logger)
 httpServer := &http.Server{
-Addr:         fmt.Sprintf(":%d", cfg.HTTPPort),
-Handler:      restServer.Router(),
-ReadTimeout:  15 * time.Second,
-WriteTimeout: 15 * time.Second,
-IdleTimeout:  60 * time.Second,
+Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),
+Handler:           restServer.Router(),
+ReadTimeout:       15 * time.Second,
+ReadHeaderTimeout: 5 * time.Second,
+WriteTimeout:      15 * time.Second,
+IdleTimeout:       60 * time.Second,
 }
 
 go func() {
