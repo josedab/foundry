@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -35,22 +36,31 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 		r.Use(middleware.Logger)
 	}
 	r.Use(middleware.Recoverer)
+	r.Use(securityHeaders)
 	r.Use(middleware.Heartbeat("/healthz"))
 
 	// Routes
 	r.Route("/api/v1", func(r chi.Router) {
-		// Workflows
-		r.Post("/workflows", s.createWorkflow)
+		// API key authentication (when FOUNDRY_API_KEY is set)
+		if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+			r.Use(apiKeyAuth(apiKey))
+		}
+
+		// Rate limit mutation endpoints
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Throttle(100))
+			r.Post("/workflows", s.createWorkflow)
+			r.Post("/workflows/{workflowID}/run", s.runWorkflow)
+			r.Post("/executions/{id}/cancel", s.cancelExecution)
+			r.Post("/executions/{id}/suspend", s.suspendExecution)
+			r.Post("/executions/{id}/resume", s.resumeExecution)
+		})
+
+		// Read-only endpoints
 		r.Get("/workflows", s.listWorkflows)
 		r.Get("/workflows/{id}", s.getWorkflow)
-
-		// Executions
-		r.Post("/workflows/{workflowID}/run", s.runWorkflow)
 		r.Get("/executions/{id}", s.getExecution)
 		r.Get("/executions", s.listExecutions)
-		r.Post("/executions/{id}/cancel", s.cancelExecution)
-		r.Post("/executions/{id}/suspend", s.suspendExecution)
-		r.Post("/executions/{id}/resume", s.resumeExecution)
 
 		// Health / status
 		r.Get("/health", s.health)
@@ -75,7 +85,11 @@ func (s *RESTServer) Serve(port int) error {
 	return http.ListenAndServe(addr, s.router)
 }
 
+// maxBodySize is the maximum allowed request body size (1 MB).
+const maxBodySize = 1 << 20
+
 func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
 		Definition string `json:"definition"` // YAML string
 	}
@@ -84,9 +98,15 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(req.Definition) > maxBodySize {
+		writeError(w, r, http.StatusBadRequest, "workflow definition too large (max 1 MB)")
+		return
+	}
+
 	wf, err := s.handlers.CreateWorkflow(r.Context(), []byte(req.Definition))
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to create workflow", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusCreated, wf)
@@ -95,7 +115,8 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	workflows, err := s.handlers.ListWorkflows(r.Context(), 100, 0)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to list workflows", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, workflows)
@@ -116,6 +137,7 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Input json.RawMessage `json:"input,omitempty"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, r, http.StatusBadRequest, "invalid request body")
@@ -125,7 +147,8 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 
 	exec, err := s.handlers.RunWorkflow(r.Context(), workflowID, req.Input)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to run workflow", slog.String("error", err.Error()), slog.String("workflow_id", workflowID))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusCreated, exec)
@@ -145,7 +168,8 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	workflowID := r.URL.Query().Get("workflow_id")
 	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, 100, 0)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to list executions", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, execs)
@@ -154,7 +178,8 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.handlers.CancelExecution(r.Context(), id); err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to cancel execution", slog.String("error", err.Error()), slog.String("id", id))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -163,7 +188,8 @@ func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.handlers.SuspendExecution(r.Context(), id); err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to suspend execution", slog.String("error", err.Error()), slog.String("id", id))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -172,7 +198,8 @@ func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.handlers.ResumeExecution(r.Context(), id); err != nil {
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		s.logger.Error("failed to resume execution", slog.String("error", err.Error()), slog.String("id", id))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -181,7 +208,8 @@ func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 	status, err := s.handlers.Health(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, err.Error())
+		s.logger.Error("health check failed", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusServiceUnavailable, "service unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -195,6 +223,35 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+// securityHeaders sets standard security headers on all responses.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// apiKeyAuth returns middleware that validates the Authorization: Bearer <key> header.
+func apiKeyAuth(expectedKey string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			auth := r.Header.Get("Authorization")
+			if auth == "" {
+				writeError(w, r, http.StatusUnauthorized, "missing authorization header")
+				return
+			}
+			token := strings.TrimPrefix(auth, "Bearer ")
+			if token == auth || token != expectedKey {
+				writeError(w, r, http.StatusUnauthorized, "invalid API key")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
