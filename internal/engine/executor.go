@@ -8,6 +8,7 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/observability"
 	"github.com/foundry-ai/foundry/internal/store"
 )
 
@@ -86,11 +87,14 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			}
 		}
 
+		stepStart := time.Now()
 		output, stepCost, err := handler(ctx, step, se.Input)
+		stepDuration := time.Since(stepStart).Seconds()
 		if err == nil {
 			se.Output = output
 			se.ActualCost = stepCost
 			e.tracker.RecordCost(exec.ID, step.ID, stepCost)
+			observability.StepDurationSeconds.WithLabelValues(string(step.Type), "completed").Observe(stepDuration)
 			if err := TransitionStep(se, model.StepCompleted); err != nil {
 				e.logger.Error("failed to transition step to completed",
 					slog.String("step_id", step.ID), slog.String("error", err.Error()))
@@ -99,6 +103,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		}
 
 		lastErr = err
+		observability.StepDurationSeconds.WithLabelValues(string(step.Type), "failed").Observe(stepDuration)
 		e.logger.Warn("step attempt failed",
 			slog.String("step_id", step.ID),
 			slog.Int("attempt", attempt),
