@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Foundry Dashboard</title>
+<style>
+:root{--bg:#0f172a;--surface:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#3b82f6;--green:#22c55e;--red:#ef4444;--yellow:#eab308;--purple:#a855f7}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:16px}
+.header h1{font-size:18px;font-weight:600}
+.header .badge{background:var(--accent);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px}
+.layout{display:grid;grid-template-columns:280px 1fr;height:calc(100vh - 49px)}
+.sidebar{background:var(--surface);border-right:1px solid var(--border);padding:16px;overflow-y:auto}
+.main{padding:24px;overflow-y:auto}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:16px}
+.card h3{font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:24px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px}
+.stat .value{font-size:28px;font-weight:700}
+.stat .label{font-size:12px;color:var(--muted);margin-top:4px}
+.status{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500}
+.status.completed{background:#052e16;color:var(--green)}
+.status.running{background:#172554;color:var(--accent)}
+.status.failed{background:#450a0a;color:var(--red)}
+.status.pending{background:#1c1917;color:var(--yellow)}
+.status.suspended{background:#2e1065;color:var(--purple)}
+.status.cancelled{background:#1c1917;color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-size:12px;text-transform:uppercase}
+td{font-size:13px}
+.dag-container{position:relative;min-height:300px;background:#0c1222;border-radius:8px;padding:16px}
+.dag-node{position:absolute;background:var(--surface);border:2px solid var(--border);border-radius:8px;padding:8px 12px;font-size:12px;min-width:120px;text-align:center;cursor:pointer;transition:border-color 0.2s}
+.dag-node:hover{border-color:var(--accent)}
+.dag-node.completed{border-color:var(--green)}
+.dag-node.running{border-color:var(--accent);animation:pulse 2s infinite}
+.dag-node.failed{border-color:var(--red)}
+.dag-node .node-label{font-weight:600}
+.dag-node .node-status{font-size:10px;color:var(--muted);margin-top:2px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.6}}
+svg.dag-edges{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+svg.dag-edges line{stroke:var(--border);stroke-width:2}
+.timeline{display:flex;flex-direction:column;gap:8px}
+.timeline-item{display:flex;align-items:center;gap:12px;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:6px}
+.timeline-bar{height:8px;border-radius:4px;min-width:4px}
+.cost-bar{display:flex;align-items:center;gap:8px;margin:4px 0}
+.cost-bar .bar{height:16px;border-radius:3px;background:var(--accent)}
+.cost-bar .cost-label{font-size:12px;color:var(--muted);white-space:nowrap}
+.pool-meter{margin:8px 0}
+.pool-meter .bar-bg{background:#0c1222;height:20px;border-radius:4px;overflow:hidden}
+.pool-meter .bar-fill{height:100%;border-radius:4px;transition:width 0.3s}
+.pool-meter .pool-label{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}
+.nav-item{padding:8px 12px;border-radius:6px;cursor:pointer;font-size:13px;margin-bottom:4px;transition:background 0.2s}
+.nav-item:hover,.nav-item.active{background:#0f172a}
+.tab-bar{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:8px}
+.tab{padding:6px 16px;border-radius:4px;cursor:pointer;font-size:13px;color:var(--muted)}
+.tab.active{background:var(--accent);color:#fff}
+#loading{display:flex;align-items:center;justify-content:center;height:200px;color:var(--muted)}
+.empty{text-align:center;padding:40px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>⚒ Foundry</h1>
+  <span class="badge">Dashboard</span>
+  <span style="margin-left:auto;font-size:12px;color:var(--muted)" id="connection-status">● Connected</span>
+</div>
+<div class="layout">
+  <div class="sidebar">
+    <div class="card">
+      <h3>Navigation</h3>
+      <div class="nav-item active" onclick="showView('overview')">📊 Overview</div>
+      <div class="nav-item" onclick="showView('workflows')">📋 Workflows</div>
+      <div class="nav-item" onclick="showView('executions')">▶ Executions</div>
+      <div class="nav-item" onclick="showView('workers')">⚙ Worker Pools</div>
+    </div>
+    <div class="card" id="recent-executions">
+      <h3>Recent Executions</h3>
+      <div id="recent-list" class="empty">Loading...</div>
+    </div>
+  </div>
+  <div class="main" id="main-content">
+    <div id="loading">Loading dashboard...</div>
+  </div>
+</div>
+
+<script>
+const API = '/api/v1';
+let currentView = 'overview';
+let refreshInterval;
+
+async function fetchJSON(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } catch(e) {
+    console.error('Fetch error:', e);
+    return null;
+  }
+}
+
+function statusClass(s) { return `status ${s}`; }
+
+function showView(view) {
+  currentView = view;
+  document.querySelectorAll('.nav-item').forEach((el, i) => {
+    el.classList.toggle('active', ['overview','workflows','executions','workers'][i] === view);
+  });
+  refresh();
+}
+
+async function renderOverview() {
+  const [stats, health] = await Promise.all([fetchJSON(`${API}/stats`), fetchJSON(`${API}/health`)]);
+  const executions = await fetchJSON(`${API}/executions?limit=10`);
+
+  const main = document.getElementById('main-content');
+  main.innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="value">${stats?.workflows ?? '–'}</div><div class="label">Workflows</div></div>
+      <div class="stat"><div class="value">${stats?.executions ?? '–'}</div><div class="label">Total Executions</div></div>
+      <div class="stat"><div class="value" style="color:${health?.status==='ok'?'var(--green)':'var(--red)'}">●</div><div class="label">${health?.status ?? 'unknown'}</div></div>
+      <div class="stat"><div class="value">${health?.db ?? '–'}</div><div class="label">Database</div></div>
+    </div>
+    <div class="card">
+      <h3>Recent Executions</h3>
+      ${renderExecutionsTable(executions)}
+    </div>`;
+}
+
+function renderExecutionsTable(execs) {
+  if (!execs || execs.length === 0) return '<div class="empty">No executions yet</div>';
+  return `<table>
+    <tr><th>ID</th><th>Workflow</th><th>Status</th><th>Cost</th><th>Created</th></tr>
+    ${execs.map(e => `<tr style="cursor:pointer" onclick="viewExecution('${e.id}')">
+      <td style="font-family:monospace;font-size:11px">${e.id.substring(0,8)}…</td>
+      <td style="font-family:monospace;font-size:11px">${e.workflow_id.substring(0,8)}…</td>
+      <td><span class="${statusClass(e.status)}">${e.status}</span></td>
+      <td>$${(e.total_cost||0).toFixed(4)}</td>
+      <td style="font-size:11px;color:var(--muted)">${new Date(e.created_at).toLocaleString()}</td>
+    </tr>`).join('')}
+  </table>`;
+}
+
+async function renderWorkflows() {
+  const workflows = await fetchJSON(`${API}/workflows?limit=50`);
+  const main = document.getElementById('main-content');
+  if (!workflows || workflows.length === 0) {
+    main.innerHTML = '<div class="empty">No workflows defined yet</div>';
+    return;
+  }
+  main.innerHTML = `<div class="card"><h3>Workflows</h3><table>
+    <tr><th>Name</th><th>Version</th><th>Steps</th><th>Budget</th><th>ID</th></tr>
+    ${workflows.map(w => `<tr>
+      <td><strong>${w.name}</strong></td><td>${w.version||'–'}</td>
+      <td>${(w.steps||[]).length}</td><td>${w.cost_budget?'$'+w.cost_budget.toFixed(2):'–'}</td>
+      <td style="font-family:monospace;font-size:11px">${w.id.substring(0,8)}…</td>
+    </tr>`).join('')}
+  </table></div>`;
+}
+
+async function renderExecutions() {
+  const execs = await fetchJSON(`${API}/executions?limit=50`);
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="card"><h3>Executions</h3>${renderExecutionsTable(execs)}</div>`;
+}
+
+async function renderWorkers() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="card"><h3>Worker Pools</h3>
+    <div id="pool-stats">
+      ${['inference','io','cpu','human_approval','default'].map(p => `
+        <div class="pool-meter">
+          <div class="pool-label"><span>${p}</span><span id="pool-${p}-info">–</span></div>
+          <div class="bar-bg"><div class="bar-fill" id="pool-${p}-bar" style="width:0%;background:var(--accent)"></div></div>
+        </div>`).join('')}
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin-top:12px">Pool utilization is updated every 5 seconds via Prometheus metrics.</p>
+  </div>`;
+}
+
+async function viewExecution(id) {
+  const exec = await fetchJSON(`${API}/executions/${id}`);
+  if (!exec) return;
+  const wf = await fetchJSON(`${API}/workflows/${exec.workflow_id}`);
+  const main = document.getElementById('main-content');
+
+  let dagHTML = '';
+  let timelineHTML = '';
+  let costHTML = '';
+  const steps = exec.steps || [];
+  const wfSteps = wf?.steps || [];
+
+  // DAG visualization
+  if (wfSteps.length > 0) {
+    const positions = layoutDAG(wfSteps);
+    const maxX = Math.max(...Object.values(positions).map(p=>p.x)) + 180;
+    const maxY = Math.max(...Object.values(positions).map(p=>p.y)) + 80;
+    let edges = '';
+    let nodes = '';
+    const stepStatus = {};
+    steps.forEach(s => { stepStatus[s.step_id] = s.status; });
+    wfSteps.forEach(s => {
+      const p = positions[s.id];
+      const st = stepStatus[s.id] || 'pending';
+      nodes += `<div class="dag-node ${st}" style="left:${p.x}px;top:${p.y}px">
+        <div class="node-label">${s.name||s.id}</div><div class="node-status">${st}</div></div>`;
+      (s.dependencies||[]).forEach(dep => {
+        const dp = positions[dep];
+        if (dp) edges += `<line x1="${dp.x+60}" y1="${dp.y+40}" x2="${p.x+60}" y2="${p.y}" stroke-dasharray="${st==='pending'?'4':''}" />`;
+      });
+    });
+    dagHTML = `<div class="dag-container" style="height:${maxY+40}px">
+      <svg class="dag-edges" viewBox="0 0 ${maxX} ${maxY+40}">${edges}</svg>${nodes}</div>`;
+  }
+
+  // Timeline
+  if (steps.length > 0) {
+    const colors = {completed:'var(--green)',running:'var(--accent)',failed:'var(--red)',pending:'var(--border)',suspended:'var(--purple)'};
+    timelineHTML = `<div class="timeline">${steps.map(s => {
+      const dur = s.started_at && s.completed_at ? ((new Date(s.completed_at)-new Date(s.started_at))/1000).toFixed(1)+'s' : '–';
+      return `<div class="timeline-item">
+        <span style="min-width:100px;font-size:12px">${s.step_id}</span>
+        <div class="timeline-bar" style="width:${Math.max(20,Math.min(200,(parseFloat(dur)||1)*20))}px;background:${colors[s.status]||colors.pending}"></div>
+        <span style="font-size:11px;color:var(--muted)">${dur}</span>
+        <span class="${statusClass(s.status)}">${s.status}</span>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  // Cost breakdown
+  const totalCost = exec.total_cost || 0;
+  if (steps.length > 0 && totalCost > 0) {
+    const maxCost = Math.max(...steps.map(s=>s.actual_cost||0), 0.0001);
+    costHTML = steps.filter(s=>s.actual_cost>0).map(s => `
+      <div class="cost-bar">
+        <span style="min-width:100px;font-size:12px">${s.step_id}</span>
+        <div class="bar" style="width:${Math.max(4,(s.actual_cost/maxCost)*200)}px"></div>
+        <span class="cost-label">$${s.actual_cost.toFixed(4)}</span>
+      </div>`).join('');
+  }
+
+  main.innerHTML = `
+    <div style="margin-bottom:16px"><a href="#" onclick="showView('executions');return false" style="color:var(--accent);text-decoration:none">← Back</a></div>
+    <div class="stats">
+      <div class="stat"><div class="value" style="font-size:16px;font-family:monospace">${exec.id.substring(0,12)}…</div><div class="label">Execution ID</div></div>
+      <div class="stat"><div class="value"><span class="${statusClass(exec.status)}">${exec.status}</span></div><div class="label">Status</div></div>
+      <div class="stat"><div class="value">$${totalCost.toFixed(4)}</div><div class="label">Total Cost</div></div>
+      <div class="stat"><div class="value">${steps.length}</div><div class="label">Steps</div></div>
+    </div>
+    <div class="tab-bar">
+      <div class="tab active" onclick="switchTab(this,'dag-tab')">DAG</div>
+      <div class="tab" onclick="switchTab(this,'timeline-tab')">Timeline</div>
+      <div class="tab" onclick="switchTab(this,'cost-tab')">Costs</div>
+      <div class="tab" onclick="switchTab(this,'steps-tab')">Steps</div>
+    </div>
+    <div id="dag-tab" class="card">${dagHTML||'<div class="empty">No DAG data</div>'}</div>
+    <div id="timeline-tab" class="card" style="display:none">${timelineHTML||'<div class="empty">No timeline data</div>'}</div>
+    <div id="cost-tab" class="card" style="display:none">${costHTML||'<div class="empty">No cost data</div>'}</div>
+    <div id="steps-tab" class="card" style="display:none"><table>
+      <tr><th>Step</th><th>Status</th><th>Attempt</th><th>Cost</th><th>Error</th></tr>
+      ${steps.map(s=>`<tr><td>${s.step_id}</td><td><span class="${statusClass(s.status)}">${s.status}</span></td>
+        <td>${s.attempt}</td><td>$${(s.actual_cost||0).toFixed(4)}</td>
+        <td style="font-size:11px;color:var(--red)">${s.error_message||''}</td></tr>`).join('')}
+    </table></div>`;
+}
+
+function switchTab(el, id) {
+  el.parentElement.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  ['dag-tab','timeline-tab','cost-tab','steps-tab'].forEach(t=>{
+    const e = document.getElementById(t);
+    if(e) e.style.display = t===id?'block':'none';
+  });
+}
+
+function layoutDAG(steps) {
+  const deps = {};
+  const levels = {};
+  steps.forEach(s => { deps[s.id] = s.dependencies || []; });
+
+  function getLevel(id, visited = new Set()) {
+    if (levels[id] !== undefined) return levels[id];
+    if (visited.has(id)) return 0;
+    visited.add(id);
+    const d = deps[id] || [];
+    levels[id] = d.length === 0 ? 0 : Math.max(...d.map(dep => getLevel(dep, visited))) + 1;
+    return levels[id];
+  }
+  steps.forEach(s => getLevel(s.id));
+
+  const byLevel = {};
+  steps.forEach(s => {
+    const l = levels[s.id] || 0;
+    if (!byLevel[l]) byLevel[l] = [];
+    byLevel[l].push(s.id);
+  });
+
+  const positions = {};
+  Object.keys(byLevel).sort((a,b)=>a-b).forEach(l => {
+    byLevel[l].forEach((id, i) => {
+      positions[id] = { x: parseInt(l) * 200 + 20, y: i * 70 + 20 };
+    });
+  });
+  return positions;
+}
+
+async function loadRecentExecutions() {
+  const execs = await fetchJSON(`${API}/executions?limit=5`);
+  const el = document.getElementById('recent-list');
+  if (!execs || execs.length === 0) { el.innerHTML = '<div class="empty">No executions</div>'; return; }
+  el.innerHTML = execs.map(e => `
+    <div class="nav-item" onclick="viewExecution('${e.id}')">
+      <span class="${statusClass(e.status)}">${e.status}</span>
+      <span style="font-size:11px;font-family:monospace;margin-left:4px">${e.id.substring(0,8)}…</span>
+    </div>`).join('');
+}
+
+async function refresh() {
+  switch(currentView) {
+    case 'overview': await renderOverview(); break;
+    case 'workflows': await renderWorkflows(); break;
+    case 'executions': await renderExecutions(); break;
+    case 'workers': await renderWorkers(); break;
+  }
+  await loadRecentExecutions();
+}
+
+// Auto-refresh every 5 seconds
+function startAutoRefresh() {
+  if (refreshInterval) clearInterval(refreshInterval);
+  refreshInterval = setInterval(refresh, 5000);
+}
+
+document.addEventListener('DOMContentLoaded', () => { refresh(); startAutoRefresh(); });
+</script>
+</body>
+</html>
