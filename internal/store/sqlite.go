@@ -144,13 +144,24 @@ func (s *SQLiteStore) GetExecution(ctx context.Context, id string) (*model.Execu
 }
 
 func (s *SQLiteStore) UpdateExecution(ctx context.Context, exec *model.Execution) error {
-	_, err := s.db.ExecContext(ctx,
+	result, err := s.db.ExecContext(ctx,
 		`UPDATE executions SET status=?, total_cost=?, output=?, started_at=?, completed_at=?, updated_at=?
-		 WHERE id=?`,
+		 WHERE id=? AND updated_at=?`,
 		string(exec.Status), exec.TotalCost, nullableBytes(exec.Output),
-		nullableTime(exec.StartedAt), nullableTime(exec.CompletedAt), exec.UpdatedAt, exec.ID,
+		nullableTime(exec.StartedAt), nullableTime(exec.CompletedAt), exec.UpdatedAt, exec.ID, exec.PreviousUpdatedAt(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrConcurrentModification
+	}
+	exec.ResetOptimisticLock()
+	return nil
 }
 
 func (s *SQLiteStore) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
@@ -231,13 +242,24 @@ func (s *SQLiteStore) GetStepExecution(ctx context.Context, id string) (*model.S
 }
 
 func (s *SQLiteStore) UpdateStepExecution(ctx context.Context, se *model.StepExecution) error {
-	_, err := s.db.ExecContext(ctx,
+	result, err := s.db.ExecContext(ctx,
 		`UPDATE step_executions SET status=?, attempt=?, actual_cost=?, output=?, error_message=?, started_at=?, completed_at=?, updated_at=?
-		 WHERE id=?`,
+		 WHERE id=? AND updated_at=?`,
 		string(se.Status), se.Attempt, se.ActualCost, nullableBytes(se.Output), se.ErrorMessage,
-		nullableTime(se.StartedAt), nullableTime(se.CompletedAt), se.UpdatedAt, se.ID,
+		nullableTime(se.StartedAt), nullableTime(se.CompletedAt), se.UpdatedAt, se.ID, se.PreviousUpdatedAt(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrConcurrentModification
+	}
+	se.ResetOptimisticLock()
+	return nil
 }
 
 func (s *SQLiteStore) ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error) {

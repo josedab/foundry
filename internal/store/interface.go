@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/foundry-ai/foundry/internal/model"
 )
+
+// ErrConcurrentModification is returned when an optimistic locking conflict is detected.
+var ErrConcurrentModification = errors.New("concurrent modification detected")
 
 // Store abstracts the persistence layer so both PostgreSQL and SQLite
 // can implement it.

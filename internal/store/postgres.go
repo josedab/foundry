@@ -142,13 +142,24 @@ func (s *PostgresStore) GetExecution(ctx context.Context, id string) (*model.Exe
 }
 
 func (s *PostgresStore) UpdateExecution(ctx context.Context, exec *model.Execution) error {
-	_, err := s.db.ExecContext(ctx,
+	result, err := s.db.ExecContext(ctx,
 		`UPDATE executions SET status=$1, total_cost=$2, output=$3, started_at=$4, completed_at=$5, updated_at=$6
-		 WHERE id=$7`,
+		 WHERE id=$7 AND updated_at=$8`,
 		string(exec.Status), exec.TotalCost, nullableBytes(exec.Output),
-		nullableTime(exec.StartedAt), nullableTime(exec.CompletedAt), exec.UpdatedAt, exec.ID,
+		nullableTime(exec.StartedAt), nullableTime(exec.CompletedAt), exec.UpdatedAt, exec.ID, exec.PreviousUpdatedAt(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrConcurrentModification
+	}
+	exec.ResetOptimisticLock()
+	return nil
 }
 
 func (s *PostgresStore) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
@@ -229,13 +240,24 @@ func (s *PostgresStore) GetStepExecution(ctx context.Context, id string) (*model
 }
 
 func (s *PostgresStore) UpdateStepExecution(ctx context.Context, se *model.StepExecution) error {
-	_, err := s.db.ExecContext(ctx,
+	result, err := s.db.ExecContext(ctx,
 		`UPDATE step_executions SET status=$1, attempt=$2, actual_cost=$3, output=$4, error_message=$5, started_at=$6, completed_at=$7, updated_at=$8
-		 WHERE id=$9`,
+		 WHERE id=$9 AND updated_at=$10`,
 		string(se.Status), se.Attempt, se.ActualCost, nullableBytes(se.Output), se.ErrorMessage,
-		nullableTime(se.StartedAt), nullableTime(se.CompletedAt), se.UpdatedAt, se.ID,
+		nullableTime(se.StartedAt), nullableTime(se.CompletedAt), se.UpdatedAt, se.ID, se.PreviousUpdatedAt(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrConcurrentModification
+	}
+	se.ResetOptimisticLock()
+	return nil
 }
 
 func (s *PostgresStore) ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error) {
