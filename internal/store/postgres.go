@@ -26,6 +26,7 @@ func NewPostgresStore(connStr string) (*PostgresStore, error) {
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(3 * time.Minute)
 
 	// Verify connectivity with a timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
