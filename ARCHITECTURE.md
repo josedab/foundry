@@ -199,6 +199,29 @@ executor.RegisterHandler("knowledge_base.search", kbSearchHandler)
 
 When a step references a handler name that has not been registered, the executor falls back to `defaultHandler`. This noop handler logs a warning and returns a JSON response `{"handler": "<name>", "status": "completed"}` with zero cost. It exists so that workflow definitions can be tested end-to-end without requiring real integrations.
 
+## Concurrency Model
+
+Foundry uses **optimistic locking** to detect concurrent modifications to executions and step executions. The `Store` interface enforces this via `UpdatedAt` timestamps.
+
+### How It Works
+
+1. When a record is read (e.g., `GetExecution`), it includes an `UpdatedAt` timestamp
+2. When updating (`UpdateExecution`, `UpdateStepExecution`), the store checks that the `UpdatedAt` value in the database still matches the value held in memory
+3. If another goroutine updated the record between the read and write, the timestamps differ and the store returns `ErrConcurrentModification`
+
+### When Conflicts Occur
+
+- **Scheduler + API race**: The scheduler tick loop and an API request (e.g., cancel) both try to update the same execution simultaneously
+- **Parallel step completion**: Two worker pool goroutines complete steps at the same time and both try to update step execution records
+
+### How the Engine Handles Conflicts
+
+The scheduler tick loop runs every 100 ms and re-reads state from the store on each tick. If an `UpdateExecution` or `UpdateStepExecution` call fails with `ErrConcurrentModification`, the current tick is effectively abandoned and the next tick will re-read the latest state and retry the operation. This makes the system self-healing without explicit retry logic — the tick loop acts as a natural retry mechanism.
+
+### Transaction Support
+
+For operations requiring atomicity across multiple records, the store provides `BeginTx()` which returns a `StoreTx` with `Commit()` and `Rollback()` methods. This is used when creating step executions during `ScheduleExecution` to ensure all-or-nothing initialization.
+
 ## Sequence Diagram: Single Workflow Execution
 
 ```
