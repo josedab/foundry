@@ -1,0 +1,16 @@
+# Default owners for the entire repository
+* @foundry-ai/maintainers
+
+# Core engine
+/internal/engine/ @foundry-ai/maintainers
+/internal/cost/ @foundry-ai/maintainers
+
+# API surface
+/internal/api/ @foundry-ai/maintainers
+/pkg/ @foundry-ai/maintainers
+
+# Infrastructure and CI
+/.github/ @foundry-ai/maintainers
+/Dockerfile @foundry-ai/maintainers
+/docker-compose.yml @foundry-ai/maintainers
+/Makefile @foundry-ai/maintainers
