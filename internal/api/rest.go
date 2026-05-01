@@ -1,3 +1,4 @@
+// Package api provides the REST API handlers and HTTP server for Foundry.
 package api
 
 import (

@@ -1,3 +1,4 @@
+// Package dag provides directed acyclic graph construction, cycle detection, and dependency resolution.
 package dag
 
 import (

@@ -1,3 +1,4 @@
+// Package store defines the storage interface and provides SQLite and PostgreSQL backends.
 package store
 
 import (

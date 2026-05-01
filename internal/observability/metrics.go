@@ -1,3 +1,4 @@
+// Package observability provides Prometheus metrics registration and collection.
 package observability
 
 import (

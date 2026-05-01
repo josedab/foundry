@@ -1,3 +1,4 @@
+// Package telemetry provides OpenTelemetry tracing and metrics integration.
 package telemetry
 
 import (

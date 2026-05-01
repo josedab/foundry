@@ -1,3 +1,4 @@
+// Package engine provides the workflow scheduler and executor with latency-aware step dispatch.
 package engine
 
 import (

@@ -1,3 +1,4 @@
+// Package model defines the core domain types for workflows, steps, and executions.
 package model
 
 import (

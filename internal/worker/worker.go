@@ -1,3 +1,4 @@
+// Package worker provides typed worker pools for inference, IO, CPU, and human approval steps.
 package worker
 
 import (

@@ -1,3 +1,4 @@
+// Package cost provides per-workflow cost tracking and budget enforcement.
 package cost
 
 import (

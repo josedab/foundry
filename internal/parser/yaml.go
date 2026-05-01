@@ -1,3 +1,4 @@
+// Package parser provides YAML workflow definition parsing and validation.
 package parser
 
 import (
