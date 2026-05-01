@@ -5,6 +5,7 @@ import (
 "fmt"
 "log/slog"
 "net/http"
+"net/url"
 "os"
 "os/signal"
 "syscall"
@@ -66,7 +67,7 @@ if cfg.DatabaseURL == "" {
 logger.Error("database URL is required in production mode")
 os.Exit(1)
 }
-logger.Info("using PostgreSQL")
+logger.Info("using PostgreSQL", slog.String("url", sanitizeDSN(cfg.DatabaseURL)))
 db, err = store.NewPostgresStore(cfg.DatabaseURL)
 }
 if err != nil {
@@ -136,4 +137,16 @@ if err := httpServer.Shutdown(shutdownCtx); err != nil {
 logger.Error("HTTP shutdown error", slog.String("error", err.Error()))
 }
 logger.Info("Foundry stopped")
+}
+
+// sanitizeDSN redacts credentials from a database URL for safe logging.
+func sanitizeDSN(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return "***"
+	}
+	if u.User != nil {
+		u.User = url.User("***")
+	}
+	return u.String()
 }
