@@ -130,7 +130,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 				select {
 				case <-time.After(backoff):
 				case <-ctx.Done():
-					se.ErrorMessage = ctx.Err().Error()
+					se.ErrorMessage = sanitizeErrorMessage(ctx.Err().Error())
 					if err := TransitionStep(se, model.StepFailed); err != nil {
 						e.logger.Error("failed to transition step to failed",
 							slog.String("step_id", step.ID), slog.String("error", err.Error()))
@@ -141,7 +141,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		}
 	}
 
-	se.ErrorMessage = lastErr.Error()
+	se.ErrorMessage = sanitizeErrorMessage(lastErr.Error())
 	if err := TransitionStep(se, model.StepFailed); err != nil {
 		e.logger.Error("failed to transition step to failed",
 			slog.String("step_id", se.StepID), slog.String("error", err.Error()))
@@ -172,4 +172,15 @@ func defaultHandler(_ context.Context, step model.Step, _ []byte) ([]byte, float
 		return nil, 0, fmt.Errorf("marshaling default response: %w", err)
 	}
 	return out, 0, nil
+}
+
+// maxErrorMessageLength is the maximum length for stored error messages.
+const maxErrorMessageLength = 256
+
+// sanitizeErrorMessage truncates error messages to a safe length for storage.
+func sanitizeErrorMessage(msg string) string {
+	if len(msg) <= maxErrorMessageLength {
+		return msg
+	}
+	return msg[:maxErrorMessageLength-3] + "..."
 }
