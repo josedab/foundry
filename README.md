@@ -183,6 +183,24 @@ func main() {
 
 > See [`examples/sdk/main.go`](examples/sdk/main.go) for a complete runnable example with error handling.
 
+### SDK API Coverage
+
+| REST Endpoint | SDK Method | Status |
+|---------------|-----------|--------|
+| `POST /api/v1/workflows` | `DeployWorkflow()` | ✅ |
+| `GET /api/v1/workflows` | `ListWorkflows()` | ✅ |
+| `GET /api/v1/workflows/{id}` | `GetWorkflow()` | ✅ |
+| `DELETE /api/v1/workflows/{id}` | `DeleteWorkflow()` | ✅ |
+| `POST /api/v1/workflows/{id}/run` | `StartExecution()` | ✅ |
+| `GET /api/v1/executions` | `ListExecutions()` | ✅ |
+| `GET /api/v1/executions/{id}` | `GetExecution()` | ✅ |
+| `POST /api/v1/executions/{id}/cancel` | `CancelExecution()` | ✅ |
+| `POST /api/v1/executions/{id}/suspend` | `SuspendExecution()` | ✅ |
+| `POST /api/v1/executions/{id}/resume` | `ResumeExecution()` | ✅ |
+| `GET /api/v1/health` | `Health()` | ✅ |
+| `GET /api/v1/stats` | `Stats()` | ✅ |
+| `GET /metrics` | — | ❌ (use Prometheus client directly) |
+
 ## REST API
 
 | Method | Path | Description |
