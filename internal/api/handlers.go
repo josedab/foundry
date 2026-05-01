@@ -70,6 +70,14 @@ return nil, fmt.Errorf("workflow %s not found", id)
 return wf, nil
 }
 
+// DeleteWorkflow deletes a workflow by ID.
+func (h *Handlers) DeleteWorkflow(ctx context.Context, id string) error {
+	if err := h.store.DeleteWorkflow(ctx, id); err != nil {
+		return fmt.Errorf("deleting workflow %s: %w", id, err)
+	}
+	return nil
+}
+
 // RunWorkflow creates and starts an execution of a workflow.
 func (h *Handlers) RunWorkflow(ctx context.Context, workflowID string, input []byte) (*model.Execution, error) {
 wf, err := h.store.GetWorkflow(ctx, workflowID)

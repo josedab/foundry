@@ -54,6 +54,7 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 			r.Use(middleware.Throttle(100))
 			r.Use(requireJSON)
 			r.Post("/workflows", s.createWorkflow)
+			r.Delete("/workflows/{id}", s.deleteWorkflow)
 			r.Post("/workflows/{workflowID}/run", s.runWorkflow)
 			r.Post("/executions/{id}/cancel", s.cancelExecution)
 			r.Post("/executions/{id}/suspend", s.suspendExecution)
@@ -137,6 +138,20 @@ func (s *RESTServer) getWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, wf)
+}
+
+func (s *RESTServer) deleteWorkflow(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid workflow ID format")
+		return
+	}
+	if err := s.handlers.DeleteWorkflow(r.Context(), id); err != nil {
+		s.logError(r, "failed to delete workflow", slog.String("error", err.Error()), slog.String("id", id))
+		writeError(w, r, http.StatusNotFound, "workflow not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
@@ -267,7 +282,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		if origin != "" && allowedOrigins[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 			w.Header().Set("Vary", "Origin")
