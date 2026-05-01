@@ -1,4 +1,5 @@
-.PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one
+.PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
+       check install-hooks docker-logs docker-restart verify-deps release
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -43,5 +44,27 @@ docker-up:
 
 docker-down:
 	docker compose down -v
+
+check: fmt lint test
+
+install-hooks:
+	@mkdir -p .git/hooks
+	@printf '#!/bin/sh\nmake fmt && make lint\n' > .git/hooks/pre-commit
+	@chmod +x .git/hooks/pre-commit
+	@echo "pre-commit hook installed"
+
+docker-logs:
+	docker compose logs -f
+
+docker-restart:
+	docker compose down -v && docker compose up -d
+
+verify-deps:
+	$(GO) mod verify
+	$(GO) mod tidy -diff
+
+release:
+	@which goreleaser > /dev/null 2>&1 || (echo "goreleaser not found, install from https://goreleaser.com" && exit 1)
+	goreleaser release --clean
 
 .DEFAULT_GOAL := build
