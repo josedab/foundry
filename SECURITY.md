@@ -56,3 +56,18 @@ When deploying Foundry in production:
 - Set `FOUNDRY_DEV_MODE=false` in production
 - Rotate API keys regularly
 - Keep Foundry and its dependencies up to date
+
+## Security Headers
+
+Foundry sets the following HTTP security headers on **all** responses via middleware:
+
+| Header | Value | Purpose |
+|--------|-------|---------|
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` | Enforce HTTPS (HSTS) |
+| `Content-Security-Policy` | `default-src 'none'` | Block all content loading (API-only server) |
+| `X-Frame-Options` | `DENY` | Prevent clickjacking |
+| `X-Content-Type-Options` | `nosniff` | Prevent MIME-type sniffing |
+| `Referrer-Policy` | `no-referrer` | Suppress referrer headers |
+| `Cache-Control` | `no-store` | Prevent response caching |
+
+> **Reverse proxy deployments:** If Foundry runs behind nginx, Caddy, or another reverse proxy, these headers are already set by Foundry. Configure your proxy to avoid duplicating them (e.g., use `proxy_pass_header` in nginx or let Caddy's `header` directive only add headers Foundry doesn't set). Duplicate or conflicting `Strict-Transport-Security` values can cause browser warnings.
