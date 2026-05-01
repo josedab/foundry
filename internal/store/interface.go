@@ -10,6 +10,13 @@ import (
 // ErrConcurrentModification is returned when an optimistic locking conflict is detected.
 var ErrConcurrentModification = errors.New("concurrent modification detected")
 
+// StoreTx extends Store with transaction control methods.
+type StoreTx interface {
+	Store
+	Commit() error
+	Rollback() error
+}
+
 // Store abstracts the persistence layer so both PostgreSQL and SQLite
 // can implement it.
 type Store interface {
@@ -20,6 +27,7 @@ type Store interface {
 	CreateWorkflow(ctx context.Context, wf *model.Workflow) error
 	GetWorkflow(ctx context.Context, id string) (*model.Workflow, error)
 	ListWorkflows(ctx context.Context, limit, offset int) ([]*model.Workflow, error)
+	DeleteWorkflow(ctx context.Context, id string) error
 	CountWorkflows(ctx context.Context) (int64, error)
 
 	// Executions
@@ -36,6 +44,9 @@ type Store interface {
 	GetStepExecutionByStepID(ctx context.Context, executionID, stepID string) (*model.StepExecution, error)
 	UpdateStepExecution(ctx context.Context, se *model.StepExecution) error
 	ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error)
+
+	// Transactions
+	BeginTx(ctx context.Context) (StoreTx, error)
 
 	// Health
 	Ping(ctx context.Context) error

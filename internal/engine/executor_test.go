@@ -9,6 +9,7 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/model"
+	"github.com/foundry-ai/foundry/internal/store"
 )
 
 // mockStore implements store.Store for testing with minimal stubs.
@@ -82,6 +83,12 @@ func (m *mockStore) ListStepExecutions(_ context.Context, execID string) ([]*mod
 		}
 	}
 	return result, nil
+}
+
+func (m *mockStore) DeleteWorkflow(_ context.Context, _ string) error { return nil }
+
+func (m *mockStore) BeginTx(_ context.Context) (store.StoreTx, error) {
+	return nil, errors.New("not implemented")
 }
 
 func TestExecute_Success(t *testing.T) {
