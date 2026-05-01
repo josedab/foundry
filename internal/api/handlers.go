@@ -99,11 +99,21 @@ observability.ActiveExecutions.Inc()
 return exec, nil
 }
 
-// GetExecution retrieves an execution by ID.
+// GetExecution retrieves an execution by ID, including its step executions.
 func (h *Handlers) GetExecution(ctx context.Context, id string) (*model.Execution, error) {
 exec, err := h.store.GetExecution(ctx, id)
 if err != nil {
 return nil, fmt.Errorf("execution %s not found", id)
+}
+steps, err := h.store.ListStepExecutions(ctx, exec.ID)
+if err != nil {
+return nil, fmt.Errorf("listing steps for execution %s: %w", id, err)
+}
+if steps != nil {
+exec.Steps = make([]model.StepExecution, len(steps))
+for i, s := range steps {
+	exec.Steps[i] = *s
+}
 }
 return exec, nil
 }
