@@ -1,73 +1,76 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
 GO=go
 GOFLAGS=-trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
-build:
+help: ## Show this help message
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+build: ## Build the foundry binary into bin/
 	$(GO) build $(GOFLAGS) -o bin/$(BINARY_NAME) ./cmd/foundry
 
-test:
+test: ## Run all tests with race detection
 	$(GO) test -race -count=1 ./...
 
-test-coverage:
+test-coverage: ## Run tests with coverage report (HTML output)
 	$(GO) test -race -coverprofile=coverage.out ./...
 	$(GO) tool cover -html=coverage.out -o coverage.html
 
-lint:
+lint: ## Run golangci-lint
 	golangci-lint run ./...
 
-fmt:
+fmt: ## Format code with gofmt and goimports
 	gofmt -w -s .
 	goimports -w .
 
-clean:
+clean: ## Remove build artifacts, coverage files, and dev database
 	rm -rf bin/ coverage.out coverage.html foundry.db
 
-test-one:
+test-one: ## Run a single test (usage: make test-one RUN=TestName PKG=./path)
 	$(GO) test -race -count=1 -run $(RUN) $(PKG)
 
-run: build
+run: build ## Build and run the foundry server
 	./bin/$(BINARY_NAME)
 
-dev:
+dev: ## Run with hot-reload via air (installs air if missing)
 	@which air > /dev/null 2>&1 || (echo "Installing air..." && go install github.com/air-verse/air@latest)
 	air
 
-docker-build:
+docker-build: ## Build the Docker image
 	docker build -t foundry:$(VERSION) .
 
-docker-up:
+docker-up: ## Start all services via docker compose
 	docker compose up -d
 
-docker-down:
+docker-down: ## Stop all services and remove volumes
 	docker compose down -v
 
-check: fmt lint test
+check: fmt lint test ## Run fmt, lint, and test in sequence
 
-install-hooks:
+install-hooks: ## Install git pre-commit hook (runs fmt + lint)
 	@mkdir -p .git/hooks
 	@printf '#!/bin/sh\nmake fmt && make lint\n' > .git/hooks/pre-commit
 	@chmod +x .git/hooks/pre-commit
 	@echo "pre-commit hook installed"
 
-docker-logs:
+docker-logs: ## Tail docker compose logs
 	docker compose logs -f
 
-docker-restart:
+docker-restart: ## Restart all docker compose services
 	docker compose down -v && docker compose up -d
 
-verify-deps:
+verify-deps: ## Verify and tidy Go module dependencies
 	$(GO) mod verify
 	$(GO) mod tidy -diff
 
-release:
+release: ## Create a release with goreleaser
 	@which goreleaser > /dev/null 2>&1 || (echo "goreleaser not found, install from https://goreleaser.com" && exit 1)
 	goreleaser release --clean
 
-seed:
+seed: ## Seed example workflows into a running server
 	@echo "Seeding Foundry with example workflows..."
 	@for f in examples/*.yaml; do \
 		echo "  → Deploying $$f"; \
@@ -78,7 +81,7 @@ seed:
 	done
 	@echo "Seed complete."
 
-test-integration:
+test-integration: ## Run integration tests against PostgreSQL (starts via docker)
 	@echo "Starting PostgreSQL via docker-compose..."
 	docker compose up -d postgres
 	@echo "Waiting for PostgreSQL to be healthy..."
