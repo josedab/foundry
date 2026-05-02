@@ -27,6 +27,9 @@ type PersistentWorkerRegistry struct {
 	logger *slog.Logger
 }
 
+// persistTimeout is the maximum duration for persistence operations.
+const persistTimeout = 10 * time.Second
+
 const workerBucket = "distributed_workers"
 
 // NewPersistentWorkerRegistry creates a registry backed by durable storage.
@@ -47,7 +50,9 @@ func (r *PersistentWorkerRegistry) Register(node *WorkerNode) error {
 	if err != nil {
 		return fmt.Errorf("marshaling worker: %w", err)
 	}
-	if err := r.store.Put(context.Background(), workerBucket, node.ID, data); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	defer cancel()
+	if err := r.store.Put(ctx, workerBucket, node.ID, data); err != nil {
 		r.logger.Warn("failed to persist worker registration",
 			slog.String("worker_id", node.ID),
 			slog.String("error", err.Error()))
@@ -58,7 +63,9 @@ func (r *PersistentWorkerRegistry) Register(node *WorkerNode) error {
 // Deregister removes a worker from memory and storage.
 func (r *PersistentWorkerRegistry) Deregister(workerID string) {
 	r.WorkerRegistry.Deregister(workerID)
-	if err := r.store.Delete(context.Background(), workerBucket, workerID); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	defer cancel()
+	if err := r.store.Delete(ctx, workerBucket, workerID); err != nil {
 		r.logger.Warn("failed to delete worker from store",
 			slog.String("worker_id", workerID),
 			slog.String("error", err.Error()))
@@ -123,9 +130,13 @@ func (q *PersistentTaskQueue) Complete(taskID string) {
 	q.TaskQueue.Complete(taskID)
 	q.mu.Lock()
 	task := q.tasks[taskID]
+	var taskCopy ClusterTask
+	if task != nil {
+		taskCopy = *task
+	}
 	q.mu.Unlock()
 	if task != nil {
-		q.persist(task)
+		q.persist(&taskCopy)
 	}
 }
 
@@ -134,9 +145,13 @@ func (q *PersistentTaskQueue) Fail(taskID string) {
 	q.TaskQueue.Fail(taskID)
 	q.mu.Lock()
 	task := q.tasks[taskID]
+	var taskCopy ClusterTask
+	if task != nil {
+		taskCopy = *task
+	}
 	q.mu.Unlock()
 	if task != nil {
-		q.persist(task)
+		q.persist(&taskCopy)
 	}
 }
 
@@ -146,7 +161,9 @@ func (q *PersistentTaskQueue) persist(task *ClusterTask) {
 		q.logger.Warn("failed to marshal task", slog.String("error", err.Error()))
 		return
 	}
-	if err := q.store.Put(context.Background(), taskBucket, task.ID, data); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	defer cancel()
+	if err := q.store.Put(ctx, taskBucket, task.ID, data); err != nil {
 		q.logger.Warn("failed to persist task",
 			slog.String("task_id", task.ID),
 			slog.String("error", err.Error()))
@@ -214,8 +231,14 @@ func (le *PersistentLeaderElection) TryAcquire(candidateID string) bool {
 	acquired := le.LeaderElection.TryAcquire(candidateID)
 	if acquired {
 		record := leaderRecord{LeaderID: candidateID, ElectedAt: time.Now().UTC()}
-		data, _ := json.Marshal(record)
-		if err := le.store.Put(context.Background(), leaderBucket, leaderKey, data); err != nil {
+		data, err := json.Marshal(record)
+		if err != nil {
+			le.logger.Error("failed to marshal leader record", slog.String("error", err.Error()))
+			return acquired
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+		defer cancel()
+		if err := le.store.Put(ctx, leaderBucket, leaderKey, data); err != nil {
 			le.logger.Warn("failed to persist leader election",
 				slog.String("error", err.Error()))
 		}
