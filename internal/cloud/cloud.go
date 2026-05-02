@@ -5,6 +5,9 @@ package cloud
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -166,7 +169,7 @@ func (cp *ControlPlane) CreateTenant(ctx context.Context, name string, plan Plan
 		ID:        uuid.New().String(),
 		Name:      name,
 		Plan:      plan,
-		APIKey:    "fnd_" + uuid.New().String()[:24],
+		APIKey:    "fnd_" + generateSecureToken(),
 		CreatedAt: time.Now().UTC(),
 		UpdatedAt: time.Now().UTC(),
 	}
@@ -190,12 +193,12 @@ func (cp *ControlPlane) GetTenant(_ context.Context, id string) (*Tenant, error)
 	return t, nil
 }
 
-// AuthenticateByAPIKey finds a tenant by API key.
+// AuthenticateByAPIKey finds a tenant by API key using constant-time comparison.
 func (cp *ControlPlane) AuthenticateByAPIKey(_ context.Context, apiKey string) (*Tenant, error) {
 	cp.mu.RLock()
 	defer cp.mu.RUnlock()
 	for _, t := range cp.tenants {
-		if t.APIKey == apiKey {
+		if subtle.ConstantTimeCompare([]byte(t.APIKey), []byte(apiKey)) == 1 {
 			return t, nil
 		}
 	}
@@ -510,4 +513,13 @@ func (cp *ControlPlane) ConfigureSSO(_ context.Context, tenantID string, config 
 	tenant.SSODomain = config.Domain
 	tenant.UpdatedAt = time.Now().UTC()
 	return nil
+}
+
+// generateSecureToken returns a 32-byte hex-encoded cryptographically random token.
+func generateSecureToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return uuid.New().String()
+	}
+	return hex.EncodeToString(b)
 }
