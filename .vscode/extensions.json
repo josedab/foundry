@@ -1,5 +1,7 @@
 {
   "recommendations": [
-    "golang.go"
+    "golang.go",
+    "redhat.vscode-yaml",
+    "editorconfig.editorconfig"
   ]
 }
