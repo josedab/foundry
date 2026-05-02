@@ -17,6 +17,7 @@ import (
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
 "github.com/foundry-ai/foundry/internal/events"
+"github.com/foundry-ai/foundry/internal/grpcapi"
 "github.com/foundry-ai/foundry/internal/llm"
 "github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/observability"
@@ -229,6 +230,15 @@ httpErrCh <- err
 }
 }()
 
+// gRPC server
+grpcServer := grpcapi.NewServer(handlers, eventBus, logger)
+go func() {
+	logger.Info("gRPC server starting", slog.Int("port", cfg.GRPCPort))
+	if err := grpcServer.Serve(cfg.GRPCPort); err != nil {
+		logger.Error("gRPC server failed", slog.String("error", err.Error()))
+	}
+}()
+
 // Graceful shutdown
 sigCh := make(chan os.Signal, 1)
 signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -240,6 +250,8 @@ logger.Error("HTTP server failed, shutting down", slog.String("error", err.Error
 }
 
 tickCancel()
+
+grpcServer.Stop()
 
 shutdownCtx, cancel := context.WithTimeout(ctx, cfg.ShutdownTimeout)
 defer cancel()
