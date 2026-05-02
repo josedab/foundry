@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="flame" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#e8590c"/>
+      <stop offset="100%" style="stop-color:#f08c00"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="38" width="48" height="8" rx="2" fill="url(#flame)"/>
+  <rect x="14" y="46" width="36" height="6" rx="1" fill="url(#flame)" opacity="0.8"/>
+  <path d="M8 38 Q2 38 4 42 L8 46 Z" fill="url(#flame)" opacity="0.9"/>
+  <circle cx="24" cy="20" r="5" fill="url(#flame)" opacity="0.9"/>
+  <circle cx="40" cy="14" r="4" fill="url(#flame)" opacity="0.7"/>
+  <circle cx="40" cy="28" r="4" fill="url(#flame)" opacity="0.7"/>
+  <line x1="28" y1="18" x2="36" y2="15" stroke="url(#flame)" stroke-width="1.5" opacity="0.5"/>
+  <line x1="28" y1="22" x2="36" y2="27" stroke="url(#flame)" stroke-width="1.5" opacity="0.5"/>
+  <line x1="40" y1="18" x2="40" y2="24" stroke="url(#flame)" stroke-width="1.5" opacity="0.3"/>
+</svg>

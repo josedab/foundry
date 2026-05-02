@@ -1,0 +1,94 @@
+:root {
+  --ifm-color-primary: #e8590c;
+  --ifm-color-primary-dark: #d15009;
+  --ifm-color-primary-darker: #c54c09;
+  --ifm-color-primary-darkest: #a23e07;
+  --ifm-color-primary-light: #f06218;
+  --ifm-color-primary-lighter: #f16c27;
+  --ifm-color-primary-lightest: #f48550;
+  --ifm-code-font-size: 95%;
+  --ifm-font-family-base: 'Inter', system-ui, -apple-system, sans-serif;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #f08c00;
+  --ifm-color-primary-dark: #d87e00;
+  --ifm-color-primary-darker: #cc7700;
+  --ifm-color-primary-darkest: #a86200;
+  --ifm-color-primary-light: #f99b1c;
+  --ifm-color-primary-lighter: #faa32e;
+  --ifm-color-primary-lightest: #fbb95c;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+/* Hero section styles */
+.hero--foundry {
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+  padding: 4rem 0;
+  color: #fff;
+}
+
+[data-theme='light'] .hero--foundry {
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 50%, #dee2e6 100%);
+  color: #1a1a2e;
+}
+
+.hero__title--foundry {
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.hero__subtitle--foundry {
+  font-size: 1.3rem;
+  opacity: 0.9;
+  max-width: 600px;
+}
+
+/* Feature grid */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  padding: 2rem 0;
+}
+
+.feature-card {
+  padding: 1.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+
+.feature-card:hover {
+  border-color: var(--ifm-color-primary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.feature-card h3 {
+  margin-top: 0.5rem;
+}
+
+/* Install command block */
+.install-command {
+  background: #1e1e1e;
+  border-radius: 8px;
+  padding: 1rem 1.5rem;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.95rem;
+  color: #d4d4d4;
+  display: inline-block;
+  margin: 1rem 0;
+}
+
+/* Comparison table */
+.comparison-table th:first-child,
+.comparison-table td:first-child {
+  font-weight: 600;
+}
+
+.comparison-table td:nth-child(2) {
+  color: var(--ifm-color-primary);
+  font-weight: 500;
+}
