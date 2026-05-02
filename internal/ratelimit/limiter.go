@@ -67,21 +67,28 @@ type providerState struct {
 	openedAt         time.Time
 }
 
+// Default values for rate limiter configuration.
+const (
+	defaultBurstDivisor      = 6
+	defaultFailureThreshold  = 5
+	defaultResetTimeout      = 30 * time.Second
+)
+
 func newProviderState(cfg ProviderConfig) *providerState {
 	burst := cfg.BurstSize
 	if burst <= 0 {
-		burst = cfg.RequestsPerMinute / 6 // ~10-second burst
+		burst = cfg.RequestsPerMinute / defaultBurstDivisor // ~10-second burst
 		if burst < 1 {
 			burst = 1
 		}
 	}
 	failThreshold := cfg.FailureThreshold
 	if failThreshold <= 0 {
-		failThreshold = 5
+		failThreshold = defaultFailureThreshold
 	}
 	resetTimeout := cfg.ResetTimeout
 	if resetTimeout <= 0 {
-		resetTimeout = 30 * time.Second
+		resetTimeout = defaultResetTimeout
 	}
 
 	return &providerState{
