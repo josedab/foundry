@@ -258,7 +258,19 @@ logger.Error("HTTP server failed, shutting down", slog.String("error", err.Error
 
 tickCancel()
 
-grpcServer.Stop()
+// Graceful gRPC shutdown with timeout fallback
+grpcDone := make(chan struct{})
+go func() {
+	grpcServer.Stop()
+	close(grpcDone)
+}()
+select {
+case <-grpcDone:
+	logger.Info("gRPC server stopped gracefully")
+case <-time.After(cfg.ShutdownTimeout):
+	logger.Warn("gRPC graceful stop timed out, forcing stop")
+	grpcServer.ForceStop()
+}
 
 shutdownCtx, cancel := context.WithTimeout(ctx, cfg.ShutdownTimeout)
 defer cancel()
