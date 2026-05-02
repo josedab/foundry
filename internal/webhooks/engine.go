@@ -68,17 +68,20 @@ type DeliveryRecord struct {
 // maxRetries is the maximum number of delivery attempts.
 const maxRetries = 3
 
-// retryIntervals defines backoff intervals between retries.
-var retryIntervals = []time.Duration{1 * time.Second, 5 * time.Second, 30 * time.Second}
+// defaultRetryIntervals returns the default backoff intervals between retries.
+func defaultRetryIntervals() []time.Duration {
+	return []time.Duration{1 * time.Second, 5 * time.Second, 30 * time.Second}
+}
 
 // Engine manages webhook delivery.
 type Engine struct {
-	mu      sync.RWMutex
-	hooks   []*WebhookConfig
-	client  *http.Client
-	logger  *slog.Logger
-	queue   chan *deliveryJob
-	records []DeliveryRecord
+	mu             sync.RWMutex
+	hooks          []*WebhookConfig
+	client         *http.Client
+	logger         *slog.Logger
+	queue          chan *deliveryJob
+	records        []DeliveryRecord
+	retryIntervals []time.Duration
 }
 
 type deliveryJob struct {
@@ -97,8 +100,9 @@ func NewEngine(logger *slog.Logger) *Engine {
 				IdleConnTimeout: 60 * time.Second,
 			},
 		},
-		logger: logger,
-		queue:  make(chan *deliveryJob, 1000),
+		logger:         logger,
+		queue:          make(chan *deliveryJob, 1000),
+		retryIntervals: defaultRetryIntervals(),
 	}
 }
 
@@ -182,13 +186,13 @@ func (e *Engine) deliver(ctx context.Context, job *deliveryJob) {
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
 			idx := attempt - 1
-			if idx >= len(retryIntervals) {
-				idx = len(retryIntervals) - 1
+			if idx >= len(e.retryIntervals) {
+				idx = len(e.retryIntervals) - 1
 			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(retryIntervals[idx]):
+			case <-time.After(e.retryIntervals[idx]):
 			}
 		}
 

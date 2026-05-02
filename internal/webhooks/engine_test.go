@@ -366,9 +366,7 @@ func TestHTTP4xxNoRetry(t *testing.T) {
 	defer server.Close()
 
 	e := newTestEngine()
-	origIntervals := retryIntervals
-	retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
-	defer func() { retryIntervals = origIntervals }()
+	e.retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
 
 	job := &deliveryJob{
 		config:  &WebhookConfig{URL: server.URL},
@@ -392,10 +390,7 @@ func TestHTTP5xxRetry(t *testing.T) {
 	defer server.Close()
 
 	e := newTestEngine()
-	// Override retry intervals for fast test
-	origIntervals := retryIntervals
-	retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
-	defer func() { retryIntervals = origIntervals }()
+	e.retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
 
 	job := &deliveryJob{
 		config:  &WebhookConfig{URL: server.URL},
@@ -422,9 +417,7 @@ func TestDelivery_SuccessAfterRetry(t *testing.T) {
 	defer server.Close()
 
 	e := newTestEngine()
-	origIntervals := retryIntervals
-	retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
-	defer func() { retryIntervals = origIntervals }()
+	e.retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
 
 	job := &deliveryJob{
 		config:  &WebhookConfig{URL: server.URL},
@@ -446,9 +439,7 @@ func TestDelivery_ContextCancellation(t *testing.T) {
 	defer server.Close()
 
 	e := newTestEngine()
-	origIntervals := retryIntervals
-	retryIntervals = []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, 500 * time.Millisecond}
-	defer func() { retryIntervals = origIntervals }()
+	e.retryIntervals = []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, 500 * time.Millisecond}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &deliveryJob{
