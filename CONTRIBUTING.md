@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Foundry! This guide will help you
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.25+
 - Make
 - (Optional) Docker & Docker Compose for running PostgreSQL
 
@@ -19,6 +19,9 @@ cd foundry
 
 # Copy environment config
 cp .env.example .env
+
+# Install git pre-commit hooks
+make install-hooks
 
 # Build
 make build
