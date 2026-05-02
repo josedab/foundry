@@ -156,7 +156,7 @@ func (s *Scheduler) Tick(ctx context.Context, exec *model.Execution, workflow *m
 		}
 		exec.TotalCost = s.tracker.TotalCost(exec.ID)
 		observability.ActiveExecutions.Dec()
-		observability.ExecutionsCompleted.WithLabelValues(string(status)).Inc()
+		observability.ExecutionsCompleted.WithLabelValues(observability.SanitizeStatus(string(status))).Inc()
 		observability.WorkflowCostUSD.Observe(exec.TotalCost)
 		s.tracker.Reset(exec.ID)
 		return nil, s.store.UpdateExecution(ctx, exec)

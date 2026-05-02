@@ -6,6 +6,49 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
+// Known label value sets for cardinality control.
+var (
+	knownPoolNames = map[string]bool{
+		"inference": true, "io": true, "cpu": true,
+		"human_approval": true, "default": true,
+	}
+	knownStepTypes = map[string]bool{
+		"inference": true, "io": true, "cpu": true,
+		"human_approval": true, "eval": true, "memory": true,
+		"ensemble": true, "multimodal": true, "transform": true,
+		"condition": true, "default": true,
+	}
+	knownStatuses = map[string]bool{
+		"completed": true, "failed": true, "cancelled": true,
+		"timed_out": true, "running": true, "pending": true,
+		"suspended": true,
+	}
+)
+
+// SanitizePoolName returns the pool name if known, otherwise "other".
+func SanitizePoolName(name string) string {
+	if knownPoolNames[name] {
+		return name
+	}
+	return "other"
+}
+
+// SanitizeStepType returns the step type if known, otherwise "other".
+func SanitizeStepType(t string) string {
+	if knownStepTypes[t] {
+		return t
+	}
+	return "other"
+}
+
+// SanitizeStatus returns the status if known, otherwise "other".
+func SanitizeStatus(s string) string {
+	if knownStatuses[s] {
+		return s
+	}
+	return "other"
+}
+
 var (
 	// WorkflowsCreated counts the total number of workflow definitions created.
 	WorkflowsCreated = promauto.NewCounter(prometheus.CounterOpts{

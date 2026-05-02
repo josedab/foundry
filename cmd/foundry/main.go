@@ -140,8 +140,8 @@ go func() {
 			return
 		case <-ticker.C:
 			for name, stat := range pools.PoolStats() {
-				observability.WorkerPoolSize.WithLabelValues(name).Set(float64(stat.Size))
-				observability.WorkerQueueDepth.WithLabelValues(name).Set(float64(stat.QueueLen))
+				observability.WorkerPoolSize.WithLabelValues(observability.SanitizePoolName(name)).Set(float64(stat.Size))
+				observability.WorkerQueueDepth.WithLabelValues(observability.SanitizePoolName(name)).Set(float64(stat.QueueLen))
 			}
 		}
 	}

@@ -114,7 +114,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			se.Output = output
 			se.ActualCost = stepCost
 			e.tracker.RecordCost(exec.ID, step.ID, stepCost) //nolint:errcheck // stepCost from handler is trusted non-negative
-			observability.StepDurationSeconds.WithLabelValues(string(step.Type), "completed").Observe(stepDuration)
+			observability.StepDurationSeconds.WithLabelValues(observability.SanitizeStepType(string(step.Type)), "completed").Observe(stepDuration)
 			telemetry.SetStepCost(span, stepCost, "")
 			if err := TransitionStep(se, model.StepCompleted); err != nil {
 				e.logger.Error("failed to transition step to completed",
@@ -124,7 +124,7 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		}
 
 		lastErr = err
-		observability.StepDurationSeconds.WithLabelValues(string(step.Type), "failed").Observe(stepDuration)
+		observability.StepDurationSeconds.WithLabelValues(observability.SanitizeStepType(string(step.Type)), "failed").Observe(stepDuration)
 		e.logger.Warn("step attempt failed",
 			slog.String("step_id", step.ID),
 			slog.Int("attempt", attempt),
