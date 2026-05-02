@@ -1,7 +1,11 @@
 package cost
 
 import (
+	"context"
+	"fmt"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestTracker_RecordAndTotal(t *testing.T) {
@@ -119,5 +123,159 @@ func TestTracker_RejectNonPositiveBudget(t *testing.T) {
 	}
 	if err := tracker.SetBudget("exec-1", -5.0); err == nil {
 		t.Error("expected error for negative budget")
+	}
+}
+
+func TestTracker_ConcurrentRecordCost(t *testing.T) {
+	tracker := NewTracker()
+	execID := "exec-concurrent"
+
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			stepID := fmt.Sprintf("step-%d", i%10)
+			tracker.RecordCost(execID, stepID, 0.01)
+		}(i)
+	}
+	wg.Wait()
+
+	total := tracker.TotalCost(execID)
+	expected := 1.0 // 100 * 0.01
+	if total < expected-0.001 || total > expected+0.001 {
+		t.Errorf("expected total ~%f, got %f", expected, total)
+	}
+}
+
+func TestTracker_ConcurrentSetBudget_IsBudgetExceeded(t *testing.T) {
+	tracker := NewTracker()
+	execID := "exec-budget-race"
+
+	var wg sync.WaitGroup
+	// Concurrent writers
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tracker.SetBudget(execID, 1.0)
+		}()
+	}
+	// Concurrent readers
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tracker.IsBudgetExceeded(execID)
+		}()
+	}
+	wg.Wait()
+}
+
+func TestTracker_EvictExpired(t *testing.T) {
+	tracker := NewTracker()
+
+	// Record cost, then manually set lastTouch to the past
+	tracker.RecordCost("old-exec", "step", 0.5)
+	tracker.mu.Lock()
+	tracker.lastTouch["old-exec"] = time.Now().Add(-2 * entryTTL)
+	tracker.mu.Unlock()
+
+	tracker.RecordCost("new-exec", "step", 0.3)
+
+	tracker.evictExpired()
+
+	// Old should be evicted
+	total := tracker.TotalCost("old-exec")
+	if total != 0 {
+		t.Errorf("expected old-exec evicted (total=0), got %f", total)
+	}
+
+	// New should remain
+	total = tracker.TotalCost("new-exec")
+	if total != 0.3 {
+		t.Errorf("expected new-exec retained (total=0.3), got %f", total)
+	}
+}
+
+func TestTracker_EvictExpired_RetainsRecent(t *testing.T) {
+	tracker := NewTracker()
+
+	tracker.RecordCost("recent-exec", "step", 0.1)
+
+	tracker.evictExpired()
+
+	total := tracker.TotalCost("recent-exec")
+	if total != 0.1 {
+		t.Errorf("expected recent entry retained, got %f", total)
+	}
+}
+
+func TestTracker_StartEviction_ContextCancel(t *testing.T) {
+	tracker := NewTracker()
+	ctx, cancel := context.WithCancel(context.Background())
+	tracker.StartEviction(ctx)
+	cancel()
+	// Goroutine should exit cleanly
+	time.Sleep(10 * time.Millisecond)
+}
+
+func TestTracker_CostBreakdown_DuringConcurrentWrites(t *testing.T) {
+	tracker := NewTracker()
+	execID := "exec-snapshot"
+
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			tracker.RecordCost(execID, fmt.Sprintf("step-%d", i), 0.01)
+		}(i)
+	}
+
+	// Read while writes are happening
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			breakdown := tracker.CostBreakdown(execID)
+			// Should not panic — verify snapshot is a copy
+			_ = breakdown
+		}()
+	}
+	wg.Wait()
+
+	breakdown := tracker.CostBreakdown(execID)
+	if len(breakdown) != 50 {
+		t.Errorf("expected 50 steps in breakdown, got %d", len(breakdown))
+	}
+}
+
+func TestTracker_Touch_UpdatesLastAccess(t *testing.T) {
+	tracker := NewTracker()
+
+	tracker.RecordCost("exec-touch", "step", 0.1)
+
+	tracker.mu.RLock()
+	ts1 := tracker.lastTouch["exec-touch"]
+	tracker.mu.RUnlock()
+
+	time.Sleep(2 * time.Millisecond)
+	tracker.RecordCost("exec-touch", "step", 0.1)
+
+	tracker.mu.RLock()
+	ts2 := tracker.lastTouch["exec-touch"]
+	tracker.mu.RUnlock()
+
+	if !ts2.After(ts1) {
+		t.Errorf("expected touch to update timestamp: ts1=%v, ts2=%v", ts1, ts2)
+	}
+}
+
+func TestTracker_StepCost_UnknownExecution(t *testing.T) {
+	tracker := NewTracker()
+	cost := tracker.StepCost("nonexistent", "step")
+	if cost != 0 {
+		t.Errorf("expected 0 for unknown execution, got %f", cost)
 	}
 }
