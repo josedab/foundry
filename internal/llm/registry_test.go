@@ -513,3 +513,195 @@ func TestGooglePricing(t *testing.T) {
 		t.Errorf("expected cost ~0.0006, got %f", cost)
 	}
 }
+
+func TestCallStream_MockChunksDelivered(t *testing.T) {
+	reg := NewRegistry(testLogger())
+
+	chunks := []StreamChunk{
+		{Content: "Hello"},
+		{Content: " World"},
+		{Content: "!", FinishReason: "stop"},
+	}
+	provider := &streamingMockProvider{
+		name:   ProviderOpenAI,
+		models: []string{"gpt-4o"},
+		chunks: chunks,
+	}
+	reg.Register(provider)
+
+	// Resolve provider and call stream directly
+	p, model, err := reg.resolveProvider("openai/gpt-4o")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+
+	var received []StreamChunk
+	resp, err := p.CallStream(context.Background(), &Request{
+		Model:    model,
+		Messages: []Message{{Role: "user", Content: "Hi"}},
+	}, func(chunk StreamChunk) {
+		received = append(received, chunk)
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Content != "Hello World!" {
+		t.Errorf("expected 'Hello World!', got %s", resp.Content)
+	}
+	if len(received) != len(chunks) {
+		t.Fatalf("expected %d chunks, got %d", len(chunks), len(received))
+	}
+	for i, c := range received {
+		if c.Content != chunks[i].Content {
+			t.Errorf("chunk %d: expected %q, got %q", i, chunks[i].Content, c.Content)
+		}
+	}
+}
+
+func TestCallStream_ProviderError(t *testing.T) {
+	reg := NewRegistry(testLogger())
+
+	provider := &streamingMockProvider{
+		name:   ProviderOpenAI,
+		models: []string{"gpt-4o"},
+		err:    fmt.Errorf("stream error mid-way"),
+	}
+	reg.Register(provider)
+
+	p, model, _ := reg.resolveProvider("openai/gpt-4o")
+	_, err := p.CallStream(context.Background(), &Request{
+		Model:    model,
+		Messages: []Message{{Role: "user", Content: "Hi"}},
+	}, func(chunk StreamChunk) {})
+	if err == nil {
+		t.Fatal("expected error from streaming provider")
+	}
+	if !strings.Contains(err.Error(), "stream error") {
+		t.Errorf("expected stream error, got: %v", err)
+	}
+}
+
+func TestCallStream_ContextCancellation(t *testing.T) {
+	reg := NewRegistry(testLogger())
+
+	provider := &streamingMockProvider{
+		name:   ProviderOpenAI,
+		models: []string{"gpt-4o"},
+		callFunc: func(ctx context.Context, req *Request, onChunk func(StreamChunk)) (*Response, error) {
+			return nil, ctx.Err()
+		},
+	}
+	reg.Register(provider)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	p, model, _ := reg.resolveProvider("openai/gpt-4o")
+	_, err := p.CallStream(ctx, &Request{
+		Model:    model,
+		Messages: []Message{{Role: "user", Content: "Hi"}},
+	}, func(chunk StreamChunk) {})
+	if err == nil {
+		t.Fatal("expected error for cancelled context")
+	}
+}
+
+func TestMakeHandler_MaxTokensAsInt(t *testing.T) {
+	reg := NewRegistry(testLogger())
+	provider := &mockProvider{
+		name:   ProviderOpenAI,
+		models: []string{"gpt-4o"},
+		callFunc: func(_ context.Context, req *Request) (*Response, error) {
+			if req.MaxTokens != 256 {
+				return nil, fmt.Errorf("expected max_tokens 256, got %d", req.MaxTokens)
+			}
+			return &Response{Content: "ok"}, nil
+		},
+	}
+	reg.Register(provider)
+
+	handler := reg.MakeHandler("openai.chat")
+	config := map[string]interface{}{
+		"model":      "gpt-4o",
+		"prompt":     "test",
+		"max_tokens": 256, // int type, not float64
+	}
+	resp, err := handler(context.Background(), config, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Content != "ok" {
+		t.Errorf("unexpected response: %s", resp.Content)
+	}
+}
+
+func TestMakeHandler_InputNotJSON(t *testing.T) {
+	reg := NewRegistry(testLogger())
+	provider := &mockProvider{
+		name:   ProviderOpenAI,
+		models: []string{"gpt-4o"},
+	}
+	reg.Register(provider)
+
+	handler := reg.MakeHandler("openai.chat")
+	config := map[string]interface{}{"model": "gpt-4o"}
+	// Input that's not valid JSON — falls back to raw string message
+	_, err := handler(context.Background(), config, []byte("not json"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRegisterDefaults_WithBaseURLOverrides(t *testing.T) {
+	reg := NewRegistry(testLogger())
+	cfg := map[string]string{
+		"OPENAI_API_KEY":    "sk-test",
+		"OPENAI_BASE_URL":  "http://custom-openai:8080",
+		"GOOGLE_API_KEY":   "gk-test",
+		"GOOGLE_BASE_URL":  "http://custom-google:8080",
+		"OLLAMA_BASE_URL":  "http://custom-ollama:11434",
+	}
+	RegisterDefaults(reg, cfg)
+
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+
+	if _, ok := reg.providers[ProviderOpenAI]; !ok {
+		t.Error("expected OpenAI registered with custom base URL")
+	}
+	if _, ok := reg.providers[ProviderGoogle]; !ok {
+		t.Error("expected Google registered with custom base URL")
+	}
+	if _, ok := reg.providers[ProviderOllama]; !ok {
+		t.Error("expected Ollama registered with custom base URL")
+	}
+}
+
+// streamingMockProvider implements LLMProvider with proper streaming.
+type streamingMockProvider struct {
+	name     Provider
+	models   []string
+	chunks   []StreamChunk
+	err      error
+	callFunc func(ctx context.Context, req *Request, onChunk func(StreamChunk)) (*Response, error)
+}
+
+func (s *streamingMockProvider) Name() Provider   { return s.name }
+func (s *streamingMockProvider) Models() []string { return s.models }
+func (s *streamingMockProvider) Call(ctx context.Context, req *Request) (*Response, error) {
+	return &Response{Content: "mock", Provider: string(s.name)}, nil
+}
+func (s *streamingMockProvider) CallStream(ctx context.Context, req *Request, onChunk func(StreamChunk)) (*Response, error) {
+	if s.callFunc != nil {
+		return s.callFunc(ctx, req, onChunk)
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
+	var content string
+	for _, chunk := range s.chunks {
+		onChunk(chunk)
+		content += chunk.Content
+	}
+	return &Response{Content: content, Provider: string(s.name), Model: req.Model}, nil
+}
