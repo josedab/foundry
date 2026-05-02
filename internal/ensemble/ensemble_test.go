@@ -188,3 +188,343 @@ func TestParseConfigErrors(t *testing.T) {
 		t.Error("expected error for non-list models")
 	}
 }
+
+func TestJudgeVote_ValidResponse(t *testing.T) {
+	// Create a registry with a judge model that returns valid JSON
+	logger := slog.Default()
+	reg := llm.NewRegistry(logger)
+	reg.Register(&mockProvider{
+		name:   "test",
+		models: []string{"model-a", "model-b", "judge-model"},
+		responses: map[string]*llm.Response{
+			"model-a":     {Content: "Answer A", Model: "model-a", Provider: "test", CostUSD: 0.01},
+			"model-b":     {Content: "Answer B", Model: "model-b", Provider: "test", CostUSD: 0.02},
+			"judge-model": {Content: `{"best": 1, "confidence": 0.9, "reasoning": "A is better"}`, Model: "judge-model", Provider: "test", CostUSD: 0.05},
+		},
+	})
+
+	exec := NewExecutor(reg, logger)
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/model-a", Weight: 1.0},
+			{Model: "test/model-b", Weight: 1.0},
+		},
+		Strategy:   StrategyJudge,
+		JudgeModel: "test/judge-model",
+	}
+
+	result, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test question"}},
+		100, 0.0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Consensus != "Answer A" {
+		t.Errorf("expected Answer A, got %s", result.Consensus)
+	}
+	if result.Confidence != 0.9 {
+		t.Errorf("expected confidence 0.9, got %f", result.Confidence)
+	}
+}
+
+func TestJudgeVote_InvalidJSON_FallbackToMajority(t *testing.T) {
+	logger := slog.Default()
+	reg := llm.NewRegistry(logger)
+	reg.Register(&mockProvider{
+		name:   "test",
+		models: []string{"model-a", "model-b", "model-c", "judge-model"},
+		responses: map[string]*llm.Response{
+			"model-a":     {Content: "Same", Model: "model-a", Provider: "test", CostUSD: 0.01},
+			"model-b":     {Content: "Same", Model: "model-b", Provider: "test", CostUSD: 0.02},
+			"model-c":     {Content: "Diff", Model: "model-c", Provider: "test", CostUSD: 0.03},
+			"judge-model": {Content: "not valid json at all", Model: "judge-model", Provider: "test", CostUSD: 0.05},
+		},
+	})
+
+	exec := NewExecutor(reg, logger)
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/model-a", Weight: 1.0},
+			{Model: "test/model-b", Weight: 1.0},
+			{Model: "test/model-c", Weight: 1.0},
+		},
+		Strategy:   StrategyJudge,
+		JudgeModel: "test/judge-model",
+	}
+
+	result, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Should fallback to majority vote = "Same"
+	if result.Consensus != "Same" {
+		t.Errorf("expected Same (majority fallback), got %s", result.Consensus)
+	}
+}
+
+func TestAllModelsFailed(t *testing.T) {
+	logger := slog.Default()
+	reg := llm.NewRegistry(logger)
+	reg.Register(&mockProvider{
+		name:      "test",
+		models:    []string{},
+		responses: map[string]*llm.Response{},
+	})
+
+	exec := NewExecutor(reg, logger)
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/nonexistent-a", Weight: 1.0},
+			{Model: "test/nonexistent-b", Weight: 1.0},
+		},
+		Strategy: StrategyMajorityVote,
+	}
+
+	_, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err == nil {
+		t.Error("expected error when all models fail")
+	}
+}
+
+func TestRun_NoModels(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+
+	config := &EnsembleConfig{
+		Models:   []ModelWeight{},
+		Strategy: StrategyMajorityVote,
+	}
+
+	_, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err == nil {
+		t.Error("expected error for no models")
+	}
+}
+
+func TestRun_DefaultStrategy(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/model-a", Weight: 1.0},
+		},
+		Strategy: "", // empty = defaults to majority_vote
+	}
+
+	result, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Strategy != StrategyMajorityVote {
+		t.Errorf("expected majority_vote default, got %s", result.Strategy)
+	}
+}
+
+func TestCostAggregation(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/model-a", Weight: 1.0},
+			{Model: "test/model-b", Weight: 1.0},
+			{Model: "test/model-c", Weight: 1.0},
+		},
+		Strategy: StrategyMajorityVote,
+	}
+
+	result, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	expected := 0.01 + 0.02 + 0.03
+	if result.TotalCost != expected {
+		t.Errorf("expected total cost %f, got %f", expected, result.TotalCost)
+	}
+}
+
+func TestMakeStepHandler(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+
+	handler := exec.MakeStepHandler()
+	if handler == nil {
+		t.Fatal("expected non-nil handler")
+	}
+
+	config := map[string]interface{}{
+		"strategy": "majority_vote",
+		"models":   []interface{}{"test/model-a", "test/model-b"},
+		"prompt":   "What is the capital of France?",
+	}
+
+	result, err := handler(context.Background(), config, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Consensus == "" {
+		t.Error("expected non-empty consensus")
+	}
+}
+
+func TestMakeStepHandler_WithInput(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+	handler := exec.MakeStepHandler()
+
+	config := map[string]interface{}{
+		"strategy": "majority_vote",
+		"models":   []interface{}{"test/model-a"},
+	}
+
+	input := []byte(`{"content": "test question"}`)
+	result, err := handler(context.Background(), config, input)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected non-nil result")
+	}
+}
+
+func TestMakeStepHandler_NoMessages(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+	handler := exec.MakeStepHandler()
+
+	config := map[string]interface{}{
+		"strategy": "majority_vote",
+		"models":   []interface{}{"test/model-a"},
+	}
+
+	_, err := handler(context.Background(), config, nil)
+	if err == nil {
+		t.Error("expected error for no messages")
+	}
+}
+
+func TestMajorityVote_AllUnique(t *testing.T) {
+	responses := []ModelResponse{
+		{Model: "a", Content: "Unique A"},
+		{Model: "b", Content: "Unique B"},
+		{Model: "c", Content: "Unique C"},
+	}
+	consensus, confidence, err := majorityVote(responses)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if consensus == "" {
+		t.Error("expected non-empty consensus")
+	}
+	expectedConfidence := 1.0 / 3.0
+	if confidence != expectedConfidence {
+		t.Errorf("expected confidence %f, got %f", expectedConfidence, confidence)
+	}
+}
+
+func TestWeightedVote_DefaultWeights(t *testing.T) {
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "a", Weight: 0},
+			{Model: "b", Weight: 0},
+		},
+	}
+	responses := []ModelResponse{
+		{Model: "a", Content: "Same"},
+		{Model: "b", Content: "Same"},
+	}
+	consensus, _, err := weightedVote(config, responses)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if consensus != "Same" {
+		t.Errorf("expected Same, got %s", consensus)
+	}
+}
+
+func TestJudgeVote_MissingJudgeModel(t *testing.T) {
+	reg := setupTestRegistry()
+	exec := NewExecutor(reg, slog.Default())
+
+	config := &EnsembleConfig{
+		Models: []ModelWeight{
+			{Model: "test/model-a", Weight: 1.0},
+		},
+		Strategy:   StrategyJudge,
+		JudgeModel: "",
+	}
+
+	_, err := exec.Run(context.Background(), config,
+		[]llm.Message{{Role: "user", Content: "test"}},
+		100, 0.0)
+	if err == nil {
+		t.Error("expected error for missing judge_model")
+	}
+}
+
+func TestValidate_NegativeWeight(t *testing.T) {
+	config := EnsembleConfig{
+		Strategy: StrategyMajorityVote,
+		Models:   []ModelWeight{{Model: "m1", Weight: -1.0}},
+	}
+	err := config.Validate()
+	if err == nil {
+		t.Error("expected error for negative weight")
+	}
+}
+
+func TestValidate_EmptyModelName(t *testing.T) {
+	config := EnsembleConfig{
+		Strategy: StrategyMajorityVote,
+		Models:   []ModelWeight{{Model: "", Weight: 1.0}},
+	}
+	err := config.Validate()
+	if err == nil {
+		t.Error("expected error for empty model name")
+	}
+}
+
+func TestParseConfig_Timeout(t *testing.T) {
+	config := map[string]interface{}{
+		"models":  []interface{}{"model-a"},
+		"timeout": "5s",
+	}
+	ec, err := ParseConfig(config)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ec.Timeout != 5*1e9 {
+		t.Errorf("expected 5s timeout, got %v", ec.Timeout)
+	}
+}
+
+func TestParseConfig_InvalidModelEntry(t *testing.T) {
+	_, err := ParseConfig(map[string]interface{}{
+		"models": []interface{}{42},
+	})
+	if err == nil {
+		t.Error("expected error for invalid model entry type")
+	}
+}
+
+func TestParseConfig_EmptyModelName(t *testing.T) {
+	_, err := ParseConfig(map[string]interface{}{
+		"models": []interface{}{
+			map[string]interface{}{"model": "", "weight": 1.0},
+		},
+	})
+	if err == nil {
+		t.Error("expected error for empty model name")
+	}
+}
