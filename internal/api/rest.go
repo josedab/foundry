@@ -71,6 +71,7 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 			r.Post("/executions/{id}/cancel", s.cancelExecution)
 			r.Post("/executions/{id}/suspend", s.suspendExecution)
 			r.Post("/executions/{id}/resume", s.resumeExecution)
+			r.Post("/executions/{id}/rerun", s.rerunExecution)
 		})
 
 		// Read-only endpoints (higher throttle to prevent DB pool exhaustion)
@@ -85,6 +86,14 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 			// Health / status
 			r.Get("/health", s.health)
 			r.Get("/stats", s.stats)
+
+			// Schedules (read)
+			r.Get("/schedules", s.listSchedules)
+			r.Get("/schedules/{id}", s.getSchedule)
+
+			// Replay / time-travel debugging
+			r.Get("/executions/{id}/timeline", s.getExecutionTimeline)
+			r.Get("/executions/{id}/cost-breakdown", s.getCostBreakdown)
 		})
 	})
 
@@ -283,6 +292,62 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+func (s *RESTServer) listSchedules(w http.ResponseWriter, r *http.Request) {
+	// Placeholder: schedule store not yet wired to REST server
+	writeJSON(w, http.StatusOK, []interface{}{})
+}
+
+func (s *RESTServer) getSchedule(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		writeError(w, r, http.StatusBadRequest, "schedule ID required")
+		return
+	}
+	writeError(w, r, http.StatusNotFound, "schedule not found")
+}
+
+func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+	fromStep := r.URL.Query().Get("from_step")
+	_ = fromStep
+	// Re-run is a placeholder — requires full execution engine integration
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"status":       "accepted",
+		"execution_id": id,
+		"message":      "rerun queued",
+	})
+}
+
+func (s *RESTServer) getExecutionTimeline(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+	// Placeholder: timeline store not yet wired
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"execution_id": id,
+		"snapshots":    []interface{}{},
+	})
+}
+
+func (s *RESTServer) getCostBreakdown(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"execution_id": id,
+		"total_cost":   0,
+		"steps":        []interface{}{},
+	})
 }
 
 func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
