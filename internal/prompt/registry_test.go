@@ -148,3 +148,224 @@ func TestExperimentValidation(t *testing.T) {
 		t.Fatal("expected error for weights not summing to 1")
 	}
 }
+
+func TestListTemplates(t *testing.T) {
+	r := NewRegistry()
+	r.RegisterTemplate("alpha", "content", nil)
+	r.RegisterTemplate("beta", "content", nil)
+	r.RegisterTemplate("gamma", "content", nil)
+
+	names := r.ListTemplates()
+	if len(names) != 3 {
+		t.Fatalf("expected 3 template names, got %d", len(names))
+	}
+}
+
+func TestListTemplates_Empty(t *testing.T) {
+	r := NewRegistry()
+	names := r.ListTemplates()
+	if len(names) != 0 {
+		t.Errorf("expected 0 templates, got %d", len(names))
+	}
+}
+
+func TestGetExperiment(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	exp, _ := r.CreateExperiment("test", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+
+	got, err := r.GetExperiment(exp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "test" {
+		t.Errorf("expected test, got %s", got.Name)
+	}
+}
+
+func TestGetExperiment_NotFound(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.GetExperiment("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing experiment")
+	}
+}
+
+func TestListExperiments(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	r.CreateExperiment("exp1", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+	r.CreateExperiment("exp2", "", []Variant{
+		{Name: "c", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "d", TemplateID: t2.ID, Weight: 0.5},
+	})
+
+	exps := r.ListExperiments()
+	if len(exps) != 2 {
+		t.Fatalf("expected 2 experiments, got %d", len(exps))
+	}
+}
+
+func TestListExperiments_Empty(t *testing.T) {
+	r := NewRegistry()
+	exps := r.ListExperiments()
+	if len(exps) != 0 {
+		t.Errorf("expected 0, got %d", len(exps))
+	}
+}
+
+func TestSelectVariant_NotRunning(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	exp, _ := r.CreateExperiment("draft-exp", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+
+	_, _, err := r.SelectVariant(exp.ID)
+	if err == nil {
+		t.Error("expected error for non-running experiment")
+	}
+}
+
+func TestSelectVariant_NotFound(t *testing.T) {
+	r := NewRegistry()
+	_, _, err := r.SelectVariant("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing experiment")
+	}
+}
+
+func TestStartExperiment_AlreadyRunning(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	exp, _ := r.CreateExperiment("exp", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+
+	_ = r.StartExperiment(exp.ID)
+	err := r.StartExperiment(exp.ID)
+	if err == nil {
+		t.Error("expected error for starting already-running experiment")
+	}
+}
+
+func TestStartExperiment_NotFound(t *testing.T) {
+	r := NewRegistry()
+	err := r.StartExperiment("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing experiment")
+	}
+}
+
+func TestCompleteExperiment_OnDraft(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	exp, _ := r.CreateExperiment("exp", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+
+	err := r.CompleteExperiment(exp.ID)
+	if err == nil {
+		t.Error("expected error for completing draft experiment")
+	}
+}
+
+func TestCompleteExperiment_NotFound(t *testing.T) {
+	r := NewRegistry()
+	err := r.CompleteExperiment("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing experiment")
+	}
+}
+
+func TestRecordResult_NonexistentExperiment(t *testing.T) {
+	r := NewRegistry()
+	err := r.RecordResult(ExperimentResult{ExperimentID: "nonexistent"})
+	if err == nil {
+		t.Error("expected error for missing experiment")
+	}
+}
+
+func TestCreateExperiment_EmptyName(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	_, err := r.CreateExperiment("", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: t2.ID, Weight: 0.5},
+	})
+	if err == nil {
+		t.Error("expected error for empty experiment name")
+	}
+}
+
+func TestCreateExperiment_InvalidWeight(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+	t2, _ := r.RegisterTemplate("b", "content", nil)
+
+	_, err := r.CreateExperiment("exp", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0},
+		{Name: "b", TemplateID: t2.ID, Weight: 1.0},
+	})
+	if err == nil {
+		t.Error("expected error for zero weight")
+	}
+}
+
+func TestCreateExperiment_MissingTemplate(t *testing.T) {
+	r := NewRegistry()
+	t1, _ := r.RegisterTemplate("a", "content", nil)
+
+	_, err := r.CreateExperiment("exp", "", []Variant{
+		{Name: "a", TemplateID: t1.ID, Weight: 0.5},
+		{Name: "b", TemplateID: "nonexistent", Weight: 0.5},
+	})
+	if err == nil {
+		t.Error("expected error for missing template")
+	}
+}
+
+func TestGetExperimentStats_NotFound(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.GetExperimentStats("nonexistent")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+func TestGetTemplate_NotFound(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.GetTemplate("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing template")
+	}
+}
+
+func TestGetActiveTemplate_NotFound(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.GetActiveTemplate("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing template name")
+	}
+}
