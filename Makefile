@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -94,5 +94,8 @@ test-integration: ## Run integration tests against PostgreSQL (starts via docker
 	EXIT_CODE=$$?; \
 	docker compose down -v; \
 	exit $$EXIT_CODE
+
+docs: ## Build the documentation website
+	cd website && npm run build
 
 .DEFAULT_GOAL := build
