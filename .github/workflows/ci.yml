@@ -60,6 +60,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Verify dependencies
+        run: make verify-deps
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v6
         with:
