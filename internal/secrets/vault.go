@@ -252,7 +252,13 @@ func (v *Vault) toMetadata(s *Secret) *SecretMetadata {
 	}
 }
 
+// maxAuditEntries limits the in-memory audit log to prevent unbounded growth.
+const maxAuditEntries = 10000
+
 func (v *Vault) audit(action, secretID, namespace, actor string) {
+	if len(v.auditLog) >= maxAuditEntries {
+		v.auditLog = v.auditLog[1:]
+	}
 	v.auditLog = append(v.auditLog, AuditEntry{
 		Timestamp: time.Now().UTC(),
 		Action:    action,
