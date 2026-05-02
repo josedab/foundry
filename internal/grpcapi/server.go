@@ -4,10 +4,13 @@ package grpcapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/foundry-ai/foundry/internal/api"
@@ -232,14 +235,24 @@ func (s *Server) recoveryInterceptor(ctx context.Context, req interface{}, _ *gr
 }
 
 func (s *Server) authInterceptor(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
+	apiKey := os.Getenv("FOUNDRY_API_KEY")
+	if apiKey == "" {
 		return handler(ctx, req)
 	}
 
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "missing metadata")
+	}
+
 	tokens := md.Get("authorization")
-	if len(tokens) > 0 {
-		_ = tokens[0] // API key validation would go here
+	if len(tokens) == 0 {
+		return nil, status.Error(codes.Unauthenticated, "missing authorization token")
+	}
+
+	token := strings.TrimPrefix(tokens[0], "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(token), []byte(apiKey)) != 1 {
+		return nil, status.Error(codes.Unauthenticated, "invalid API key")
 	}
 
 	return handler(ctx, req)
@@ -248,9 +261,11 @@ func (s *Server) authInterceptor(ctx context.Context, req interface{}, _ *grpc.U
 func (s *Server) metricsInterceptor(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
 	start := time.Now()
 	resp, err := handler(ctx, req)
-	_ = time.Since(start)
-	_ = info.FullMethod
-	// Prometheus metrics recording would go here
+	duration := time.Since(start)
+	s.logger.Debug("gRPC call completed",
+		slog.String("method", info.FullMethod),
+		slog.Duration("duration", duration),
+		slog.Bool("error", err != nil))
 	return resp, err
 }
 
