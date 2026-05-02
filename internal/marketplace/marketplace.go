@@ -154,6 +154,12 @@ func (r *Registry) Deploy(ctx context.Context, templateID, outputPath string) er
 		outputPath = filepath.Join(r.localDir, t.Name+".yaml")
 	}
 
+	// Prevent path traversal: ensure the cleaned path doesn't escape via ..
+	cleanPath := filepath.Clean(outputPath)
+	if strings.Contains(cleanPath, "..") {
+		return fmt.Errorf("output path must not contain path traversal")
+	}
+
 	// Ensure directory exists
 	dir := filepath.Dir(outputPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
