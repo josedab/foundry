@@ -178,3 +178,215 @@ func TestSkippedDependencySatisfies(t *testing.T) {
 		t.Error("skipped dependency should satisfy downstream steps")
 	}
 }
+
+func TestSetOutputs_GetOutputs(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	outputs := map[string]interface{}{
+		"result": "success",
+		"score":  0.95,
+	}
+	g.Nodes["a"].SetOutputs(outputs)
+
+	got := g.Nodes["a"].GetOutputs()
+	if got["result"] != "success" {
+		t.Errorf("expected result=success, got %v", got["result"])
+	}
+	if got["score"] != 0.95 {
+		t.Errorf("expected score=0.95, got %v", got["score"])
+	}
+}
+
+func TestGetOutputs_Empty(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	got := g.Nodes["a"].GetOutputs()
+	if len(got) != 0 {
+		t.Errorf("expected empty outputs, got %d", len(got))
+	}
+}
+
+func TestGetOutputs_IsCopy(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	g.Nodes["a"].SetOutputs(map[string]interface{}{"key": "original"})
+	got := g.Nodes["a"].GetOutputs()
+	got["key"] = "modified"
+
+	// Original should be unchanged
+	original := g.Nodes["a"].GetOutputs()
+	if original["key"] != "original" {
+		t.Error("GetOutputs should return a copy")
+	}
+}
+
+func TestGetNode_Valid(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	node, ok := g.GetNode("a")
+	if !ok {
+		t.Error("expected node a to be found")
+	}
+	if node.Step.ID != "a" {
+		t.Errorf("expected step ID a, got %s", node.Step.ID)
+	}
+}
+
+func TestGetNode_Invalid(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, ok := g.GetNode("nonexistent")
+	if ok {
+		t.Error("expected node to not be found")
+	}
+}
+
+func TestHasFailures_NoFailed(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	g.Nodes["a"].SetStatus(model.StepCompleted)
+	g.Nodes["b"].SetStatus(model.StepCompleted)
+
+	if g.HasFailures() {
+		t.Error("expected no failures")
+	}
+}
+
+func TestHasFailures_OneFailed(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	g.Nodes["a"].SetStatus(model.StepCompleted)
+	g.Nodes["b"].SetStatus(model.StepFailed)
+
+	if !g.HasFailures() {
+		t.Error("expected failures")
+	}
+}
+
+func TestHasFailures_PendingNodes(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Pending = no failures
+	if g.HasFailures() {
+		t.Error("pending nodes should not count as failures")
+	}
+}
+
+func TestStepOutputs_CompletedSteps(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	g.Nodes["a"].SetOutputs(map[string]interface{}{"result": "a-output"})
+	g.Nodes["b"].SetOutputs(map[string]interface{}{"result": "b-output"})
+
+	outputs := g.StepOutputs()
+	if len(outputs) != 2 {
+		t.Errorf("expected 2 step outputs, got %d", len(outputs))
+	}
+	if outputs["a"]["result"] != "a-output" {
+		t.Errorf("expected a-output, got %v", outputs["a"]["result"])
+	}
+}
+
+func TestStepOutputs_NoCompletedSteps(t *testing.T) {
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	outputs := g.StepOutputs()
+	if len(outputs) != 0 {
+		t.Errorf("expected empty outputs, got %d", len(outputs))
+	}
+}
+
+func TestNodeSetStatus_GetStatus(t *testing.T) {
+	node := &Node{
+		Step:   &model.Step{ID: "test"},
+		Status: model.StepPending,
+	}
+
+	if node.GetStatus() != model.StepPending {
+		t.Errorf("expected pending, got %s", node.GetStatus())
+	}
+
+	node.SetStatus(model.StepRunning)
+	if node.GetStatus() != model.StepRunning {
+		t.Errorf("expected running, got %s", node.GetStatus())
+	}
+
+	node.SetStatus(model.StepFailed)
+	if node.GetStatus() != model.StepFailed {
+		t.Errorf("expected failed, got %s", node.GetStatus())
+	}
+}
+
+func TestNewGraph(t *testing.T) {
+	g := NewGraph()
+	if g.Nodes == nil {
+		t.Error("expected non-nil nodes map")
+	}
+	if len(g.Nodes) != 0 {
+		t.Errorf("expected empty graph, got %d nodes", len(g.Nodes))
+	}
+}
