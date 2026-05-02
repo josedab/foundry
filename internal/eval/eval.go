@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-ai/foundry/internal/configutil"
 	"github.com/foundry-ai/foundry/internal/llm"
 )
 
@@ -393,9 +394,9 @@ func ParseConfig(config map[string]interface{}) (*EvalConfig, error) {
 	if threshold, ok := config["quality_threshold"].(float64); ok {
 		ec.QualityThreshold = threshold
 	}
-	ec.Reference, _ = config["reference"].(string)
-	ec.FailAction, _ = config["fail_action"].(string)
-	ec.JudgeModel, _ = config["judge_model"].(string)
+	ec.Reference = configutil.String(config, "reference", "")
+	ec.FailAction = configutil.String(config, "fail_action", "")
+	ec.JudgeModel = configutil.String(config, "judge_model", "")
 
 	metricsRaw, ok := config["metrics"]
 	if !ok {

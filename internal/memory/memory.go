@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-ai/foundry/internal/configutil"
 	"github.com/google/uuid"
 )
 
@@ -146,33 +147,20 @@ func ParseConfig(config map[string]interface{}) (*MemoryConfig, error) {
 		MaxTokens: 500,
 	}
 
-	mc.Provider, _ = config["provider"].(string)
-	if mc.Provider == "" {
-		mc.Provider = "local"
-	}
+	mc.Provider = configutil.String(config, "provider", "local")
 
-	mc.Operation, _ = config["operation"].(string)
+	mc.Operation = configutil.String(config, "operation", "")
 	if mc.Operation == "" {
 		return nil, fmt.Errorf("memory config requires 'operation' (store, query, summarize)")
 	}
 
-	mc.Namespace, _ = config["namespace"].(string)
+	mc.Namespace = configutil.String(config, "namespace", "")
 
-	if topK, ok := config["top_k"].(float64); ok {
-		mc.TopK = int(topK)
-	}
-	if minScore, ok := config["min_score"].(float64); ok {
-		mc.MinScore = minScore
-	}
-	if maxTokens, ok := config["max_tokens"].(float64); ok {
-		mc.MaxTokens = int(maxTokens)
-	}
-	if autoSummarize, ok := config["auto_summarize"].(bool); ok {
-		mc.AutoSummarize = autoSummarize
-	}
-	if windowSize, ok := config["window_size"].(float64); ok {
-		mc.WindowSize = int(windowSize)
-	}
+	mc.TopK = configutil.Int(config, "top_k", mc.TopK)
+	mc.MinScore = configutil.Float(config, "min_score", mc.MinScore)
+	mc.MaxTokens = configutil.Int(config, "max_tokens", mc.MaxTokens)
+	mc.AutoSummarize = configutil.Bool(config, "auto_summarize", false)
+	mc.WindowSize = configutil.Int(config, "window_size", mc.WindowSize)
 
 	if metadata, ok := config["metadata"].(map[string]interface{}); ok {
 		mc.Metadata = make(map[string]string)

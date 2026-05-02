@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"github.com/foundry-ai/foundry/internal/configutil"
 )
 
 var allowedQualities = map[string]bool{"": true, "standard": true, "hd": true}
@@ -153,51 +154,49 @@ func ParseConfig(config map[string]interface{}) (*MultimodalConfig, error) {
 		OutputFormat: "text",
 	}
 
-	if m, ok := config["modality"].(string); ok {
+	if m := configutil.String(config, "modality", ""); m != "" {
 		mc.Modality = Modality(m)
 	}
 	if mc.Modality == "" {
 		return nil, fmt.Errorf("modality is required (vision, audio, image, multimodal)")
 	}
 
-	mc.Model, _ = config["model"].(string)
+	mc.Model = configutil.String(config, "model", "")
 	if mc.Model == "" {
 		return nil, fmt.Errorf("model is required")
 	}
 
-	if v, ok := config["input_format"].(string); ok {
+	if v := configutil.String(config, "input_format", ""); v != "" {
 		if !allowedInputFormats[v] {
 			return nil, fmt.Errorf("invalid input_format %q; allowed: base64, url, file_path", v)
 		}
 		mc.InputFormat = v
 	}
-	if v, ok := config["output_format"].(string); ok {
+	if v := configutil.String(config, "output_format", ""); v != "" {
 		if !allowedOutputFormats[v] {
 			return nil, fmt.Errorf("invalid output_format %q; allowed: base64, url, text", v)
 		}
 		mc.OutputFormat = v
 	}
-	if v, ok := config["max_tokens"].(float64); ok {
-		mc.MaxTokens = int(v)
-	}
+	mc.MaxTokens = configutil.Int(config, "max_tokens", mc.MaxTokens)
 
-	mc.Quality, _ = config["quality"].(string)
+	mc.Quality = configutil.String(config, "quality", "")
 	if !allowedQualities[mc.Quality] {
 		return nil, fmt.Errorf("invalid quality %q; allowed: standard, hd", mc.Quality)
 	}
-	mc.Size, _ = config["size"].(string)
+	mc.Size = configutil.String(config, "size", "")
 	if !allowedSizes[mc.Size] {
 		return nil, fmt.Errorf("invalid size %q; allowed: 256x256, 512x512, 1024x1024, 1024x1792, 1792x1024", mc.Size)
 	}
-	mc.Voice, _ = config["voice"].(string)
+	mc.Voice = configutil.String(config, "voice", "")
 	if !allowedVoices[mc.Voice] {
 		return nil, fmt.Errorf("invalid voice %q; allowed: alloy, echo, fable, onyx, nova, shimmer", mc.Voice)
 	}
-	mc.Language, _ = config["language"].(string)
+	mc.Language = configutil.String(config, "language", "")
 
 	// Validate file_path input format to prevent path traversal
 	if mc.InputFormat == "file_path" {
-		if fp, ok := config["file_path"].(string); ok && fp != "" {
+		if fp := configutil.String(config, "file_path", ""); fp != "" {
 			cleaned := filepath.Clean(fp)
 			if strings.Contains(cleaned, "..") {
 				return nil, fmt.Errorf("file_path must not contain path traversal (..)")

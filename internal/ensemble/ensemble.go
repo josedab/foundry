@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-ai/foundry/internal/configutil"
 	"github.com/foundry-ai/foundry/internal/llm"
 )
 
@@ -318,8 +319,8 @@ func (e *Executor) MakeStepHandler() func(ctx context.Context, config map[string
 
 		var messages []llm.Message
 
-		prompt, _ := config["prompt"].(string)
-		systemPrompt, _ := config["system_prompt"].(string)
+		prompt := configutil.String(config, "prompt", "")
+		systemPrompt := configutil.String(config, "system_prompt", "")
 		if systemPrompt != "" {
 			messages = append(messages, llm.Message{Role: "system", Content: systemPrompt})
 		}
@@ -341,14 +342,8 @@ func (e *Executor) MakeStepHandler() func(ctx context.Context, config map[string
 			return nil, fmt.Errorf("no messages to send")
 		}
 
-		maxTokens := 1024
-		if mt, ok := config["max_tokens"].(float64); ok {
-			maxTokens = int(mt)
-		}
-		temp := 0.7
-		if t, ok := config["temperature"].(float64); ok {
-			temp = t
-		}
+		maxTokens := configutil.Int(config, "max_tokens", 1024)
+		temp := configutil.Float(config, "temperature", 0.7)
 
 		return e.Run(ctx, ensembleCfg, messages, maxTokens, temp)
 	}
@@ -358,13 +353,10 @@ func (e *Executor) MakeStepHandler() func(ctx context.Context, config map[string
 func ParseConfig(config map[string]interface{}) (*EnsembleConfig, error) {
 	ec := &EnsembleConfig{}
 
-	strategyStr, _ := config["strategy"].(string)
-	if strategyStr == "" {
-		strategyStr = string(StrategyMajorityVote)
-	}
+	strategyStr := configutil.String(config, "strategy", string(StrategyMajorityVote))
 	ec.Strategy = Strategy(strategyStr)
 
-	ec.JudgeModel, _ = config["judge_model"].(string)
+	ec.JudgeModel = configutil.String(config, "judge_model", "")
 
 	if timeoutStr, ok := config["timeout"].(string); ok {
 		d, err := time.ParseDuration(timeoutStr)

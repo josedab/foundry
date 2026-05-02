@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/foundry-ai/foundry/internal/configutil"
 )
 
 // Provider identifies an LLM provider.
@@ -202,15 +204,15 @@ func (r *Registry) Call(ctx context.Context, req *Request) (*Response, error) {
 // Handler names follow the pattern: "provider.operation" (e.g., "openai.chat").
 func (r *Registry) MakeHandler(handlerName string) func(ctx context.Context, config map[string]interface{}, input []byte) (*Response, error) {
 	return func(ctx context.Context, config map[string]interface{}, input []byte) (*Response, error) {
-		model, _ := config["model"].(string)
+		model := configutil.String(config, "model", "")
 		if model == "" {
 			return nil, fmt.Errorf("model is required in step config")
 		}
 
 		// Build messages from input
 		var messages []Message
-		prompt, _ := config["prompt"].(string)
-		systemPrompt, _ := config["system_prompt"].(string)
+		prompt := configutil.String(config, "prompt", "")
+		systemPrompt := configutil.String(config, "system_prompt", "")
 
 		if systemPrompt != "" {
 			messages = append(messages, Message{Role: "system", Content: systemPrompt})
@@ -235,17 +237,9 @@ func (r *Registry) MakeHandler(handlerName string) func(ctx context.Context, con
 			return nil, fmt.Errorf("no messages to send")
 		}
 
-		maxTokens := 1024
-		if mt, ok := config["max_tokens"].(float64); ok {
-			maxTokens = int(mt)
-		} else if mt, ok := config["max_tokens"].(int); ok {
-			maxTokens = mt
-		}
+		maxTokens := configutil.Int(config, "max_tokens", 1024)
 
-		temp := 0.7
-		if t, ok := config["temperature"].(float64); ok {
-			temp = t
-		}
+		temp := configutil.Float(config, "temperature", 0.7)
 
 		// Resolve provider prefix for model routing
 		parts := strings.SplitN(handlerName, ".", 2)
