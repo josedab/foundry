@@ -11,9 +11,58 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
+
+// maxDescriptionLength limits input description length to prevent abuse.
+const maxDescriptionLength = 5000
+
+// allowedStepTypes are the safe step types that generated workflows may use.
+var allowedStepTypes = map[string]bool{
+	"inference":      true,
+	"io":             true,
+	"cpu":            true,
+	"human_approval": true,
+}
+
+// allowedHandlers are the safe handler names that generated workflows may reference.
+var allowedHandlers = map[string]bool{
+	"openai.chat":      true,
+	"anthropic.chat":   true,
+	"http.request":     true,
+	"data.transform":   true,
+	"approval.gate":    true,
+}
+
+// sanitizeDescription strips control characters and limits length.
+func sanitizeDescription(desc string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, desc)
+	cleaned = strings.TrimSpace(cleaned)
+	if len(cleaned) > maxDescriptionLength {
+		cleaned = cleaned[:maxDescriptionLength]
+	}
+	return cleaned
+}
+
+// validateWorkflowSteps checks that all steps use allowed types and handlers.
+func validateWorkflowSteps(wf *workflowDef) error {
+	for i, step := range wf.Steps {
+		if step.Type != "" && !allowedStepTypes[step.Type] {
+			return fmt.Errorf("step %d has disallowed type %q", i, step.Type)
+		}
+		if step.Handler != "" && !allowedHandlers[step.Handler] {
+			return fmt.Errorf("step %d has disallowed handler %q", i, step.Handler)
+		}
+	}
+	return nil
+}
 
 // Builder converts natural language descriptions into Foundry workflows.
 type Builder struct {
@@ -289,6 +338,11 @@ func isComplexDescription(desc string) bool {
 
 // buildWithLLM uses an LLM to generate the workflow from description.
 func (b *Builder) buildWithLLM(ctx context.Context, description string) (*BuildResult, error) {
+	description = sanitizeDescription(description)
+	if description == "" {
+		return nil, fmt.Errorf("description is empty after sanitization")
+	}
+
 	systemPrompt := `You are a Foundry workflow generator. Given a natural language description,
 generate a valid Foundry workflow YAML. Use these step types: inference, io, cpu, human_approval.
 Common handlers: openai.chat, anthropic.chat, http.request, data.transform, approval.gate.
@@ -304,6 +358,11 @@ Output ONLY valid YAML, no explanation.`
 	// Validate the generated YAML
 	var wf workflowDef
 	if err := yaml.Unmarshal([]byte(yamlOutput), &wf); err != nil {
+		return b.buildWithPatterns(description)
+	}
+
+	// Validate step types and handlers against allowlists
+	if err := validateWorkflowSteps(&wf); err != nil {
 		return b.buildWithPatterns(description)
 	}
 
