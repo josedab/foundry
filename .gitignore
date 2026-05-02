@@ -36,3 +36,6 @@ coverage_analysis.out
 
 # Docker
 docker-compose.override.yml
+
+# Node
+node_modules/
