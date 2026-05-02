@@ -16,6 +16,7 @@ const (
 	StepTypeCPU           StepType = "cpu"
 	StepTypeHumanApproval StepType = "human_approval"
 	StepTypeAgentLoop     StepType = "agent_loop"
+	StepTypeWorkflow      StepType = "workflow"
 )
 
 // CostModel defines the cost parameters for a step.
@@ -34,29 +35,65 @@ type RetryPolicy struct {
 	BackoffFactor   float64       `yaml:"backoff_factor" json:"backoff_factor"`
 }
 
+// GuardrailConfig defines pre/post execution hooks for safety checks.
+type GuardrailConfig struct {
+	Pre  []GuardrailHook `yaml:"pre,omitempty" json:"pre,omitempty"`
+	Post []GuardrailHook `yaml:"post,omitempty" json:"post,omitempty"`
+}
+
+// GuardrailHook defines a single guardrail check.
+type GuardrailHook struct {
+	Type     string            `yaml:"type" json:"type"` // pii_detection, content_filter, prompt_injection, regex, external
+	Severity string            `yaml:"severity" json:"severity"` // warn, block
+	Config   map[string]interface{} `yaml:"config,omitempty" json:"config,omitempty"`
+}
+
+// SubWorkflowConfig configures a sub-workflow step.
+type SubWorkflowConfig struct {
+	WorkflowRef string            `yaml:"workflow_ref" json:"workflow_ref"`
+	Version     string            `yaml:"version,omitempty" json:"version,omitempty"`
+	InputMap    map[string]string `yaml:"input_map,omitempty" json:"input_map,omitempty"`
+	OutputMap   map[string]string `yaml:"output_map,omitempty" json:"output_map,omitempty"`
+}
+
 // Step represents a single unit of work in a workflow.
 type Step struct {
-	ID           string       `yaml:"id" json:"id"`
-	Name         string       `yaml:"name" json:"name"`
-	Type         StepType     `yaml:"type" json:"type"`
-	Dependencies []string     `yaml:"dependencies,omitempty" json:"dependencies,omitempty"`
-	Handler      string       `yaml:"handler" json:"handler"`
+	ID           string                 `yaml:"id" json:"id"`
+	Name         string                 `yaml:"name" json:"name"`
+	Type         StepType               `yaml:"type" json:"type"`
+	Dependencies []string               `yaml:"dependencies,omitempty" json:"dependencies,omitempty"`
+	Handler      string                 `yaml:"handler" json:"handler"`
 	Config       map[string]interface{} `yaml:"config,omitempty" json:"config,omitempty"`
-	CostModel    *CostModel   `yaml:"cost_model,omitempty" json:"cost_model,omitempty"`
-	RetryPolicy  *RetryPolicy `yaml:"retry_policy,omitempty" json:"retry_policy,omitempty"`
-	Timeout      time.Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	CostModel    *CostModel             `yaml:"cost_model,omitempty" json:"cost_model,omitempty"`
+	RetryPolicy  *RetryPolicy           `yaml:"retry_policy,omitempty" json:"retry_policy,omitempty"`
+	Timeout      time.Duration          `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Guardrails   *GuardrailConfig       `yaml:"guardrails,omitempty" json:"guardrails,omitempty"`
+	SubWorkflow  *SubWorkflowConfig     `yaml:"sub_workflow,omitempty" json:"sub_workflow,omitempty"`
+}
+
+// RoutingConfig configures auto-model routing for a workflow.
+type RoutingConfig struct {
+	Policy           string   `yaml:"policy" json:"policy"`                       // cost_optimized, quality_first, balanced
+	BudgetThresholds []float64 `yaml:"budget_thresholds" json:"budget_thresholds"` // e.g., [0.8, 0.5, 0.2]
+	PreferredModels  []string `yaml:"preferred_models" json:"preferred_models"`
+	FallbackChain    []string `yaml:"fallback_chain" json:"fallback_chain"`
+	MaxCostPerStep   float64  `yaml:"max_cost_per_step" json:"max_cost_per_step"`
+	QualityThreshold float64  `yaml:"quality_threshold" json:"quality_threshold"`
 }
 
 // Workflow is a declarative capability graph.
 type Workflow struct {
-	ID          string    `yaml:"id" json:"id"`
-	Name        string    `yaml:"name" json:"name"`
-	Version     string    `yaml:"version" json:"version"`
-	Description string    `yaml:"description,omitempty" json:"description,omitempty"`
-	Steps       []Step    `yaml:"steps" json:"steps"`
-	CostBudget  float64   `yaml:"cost_budget,omitempty" json:"cost_budget,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string         `yaml:"id" json:"id"`
+	Name        string         `yaml:"name" json:"name"`
+	Version     string         `yaml:"version" json:"version"`
+	Description string         `yaml:"description,omitempty" json:"description,omitempty"`
+	Steps       []Step         `yaml:"steps" json:"steps"`
+	CostBudget  float64        `yaml:"cost_budget,omitempty" json:"cost_budget,omitempty"`
+	Routing     *RoutingConfig `yaml:"routing,omitempty" json:"routing,omitempty"`
+	Schedule    string         `yaml:"schedule,omitempty" json:"schedule,omitempty"`
+	Namespace   string         `yaml:"namespace,omitempty" json:"namespace,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 // DefaultRetryPolicy returns a sane default retry policy.
