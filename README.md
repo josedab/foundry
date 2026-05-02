@@ -201,6 +201,18 @@ func main() {
 | `GET /api/v1/stats` | `Stats()` | ✅ |
 | `GET /metrics` | — | ❌ (use Prometheus client directly) |
 
+## SDKs
+
+Foundry provides official SDKs for multiple languages:
+
+| Language | Package | Path | Install |
+|----------|---------|------|---------|
+| **Go** | `github.com/foundry-ai/foundry/pkg/sdk` | [`pkg/sdk/`](pkg/sdk/) | `go get github.com/foundry-ai/foundry/pkg/sdk` |
+| **Python** | `foundry-sdk` | [`sdks/python/`](sdks/python/) | `pip install foundry-sdk` |
+| **TypeScript** | `@foundry-ai/sdk` | [`sdks/typescript/`](sdks/typescript/) | `npm install @foundry-ai/sdk` |
+
+See each SDK's README for detailed usage and examples.
+
 ## REST API
 
 | Method | Path | Description |
