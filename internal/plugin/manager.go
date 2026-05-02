@@ -167,14 +167,19 @@ func (m *Manager) Unregister(id string) error {
 func (m *Manager) Execute(ctx context.Context, pluginID string, req ExecuteRequest) (*ExecuteResponse, error) {
 	m.mu.RLock()
 	entry, ok := m.plugins[pluginID]
-	m.mu.RUnlock()
-
 	if !ok {
+		m.mu.RUnlock()
 		return nil, fmt.Errorf("plugin %s not found", pluginID)
 	}
 	if entry.status == "error" || entry.status == "stopped" {
-		return nil, fmt.Errorf("plugin %s is in %s state: %s", pluginID, entry.status, entry.lastError)
+		lastErr := entry.lastError
+		status := entry.status
+		m.mu.RUnlock()
+		return nil, fmt.Errorf("plugin %s is in %s state: %s", pluginID, status, lastErr)
 	}
+	pluginRef := entry.plugin
+	pluginName := entry.info.Name
+	m.mu.RUnlock()
 
 	// Apply execution timeout
 	execCtx, cancel := context.WithTimeout(ctx, m.MaxExecTimeout)
@@ -196,7 +201,7 @@ func (m *Manager) Execute(ctx context.Context, pluginID string, req ExecuteReque
 				ch <- result{nil, fmt.Errorf("plugin panicked: %v", r)}
 			}
 		}()
-		resp, err := entry.plugin.Execute(execCtx, req)
+		resp, err := pluginRef.Execute(execCtx, req)
 		ch <- result{resp, err}
 	}()
 
@@ -206,7 +211,7 @@ func (m *Manager) Execute(ctx context.Context, pluginID string, req ExecuteReque
 	case r := <-ch:
 		if r.err != nil {
 			m.logger.Warn("plugin execution error",
-				slog.String("plugin", entry.info.Name),
+				slog.String("plugin", pluginName),
 				slog.String("error", r.err.Error()))
 		}
 		return r.resp, r.err
