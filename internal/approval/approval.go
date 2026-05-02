@@ -293,7 +293,7 @@ func (q *ApprovalQueue) sendSlackNotification(req *ApprovalRequest, eventType st
 		q.logger.Warn("slack notification failed", slog.String("error", err.Error()))
 		return
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
 }
 
 func (q *ApprovalQueue) sendWebhookNotification(req *ApprovalRequest, eventType string) {
@@ -312,7 +312,7 @@ func (q *ApprovalQueue) sendWebhookNotification(req *ApprovalRequest, eventType 
 		q.logger.Warn("webhook notification failed", slog.String("error", err.Error()))
 		return
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
 }
 
 // Stats returns queue statistics.
