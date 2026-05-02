@@ -503,6 +503,9 @@ func apiKeyAuth(expectedKey string) func(http.Handler) http.Handler {
 // maxPageLimit is the maximum number of items per page.
 const maxPageLimit = 100
 
+// maxOffset is the maximum allowed pagination offset to prevent DoS.
+const maxOffset = 100000
+
 // parsePagination extracts and validates limit/offset query parameters.
 func parsePagination(r *http.Request) (limit, offset int) {
 	limit = maxPageLimit
@@ -512,7 +515,7 @@ func parsePagination(r *http.Request) (limit, offset int) {
 		}
 	}
 	if v := r.URL.Query().Get("offset"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= maxOffset {
 			offset = n
 		}
 	}
