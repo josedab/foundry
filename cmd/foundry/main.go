@@ -55,6 +55,13 @@ slog.Bool("dev_mode", cfg.DevMode),
 slog.Int("http_port", cfg.HTTPPort),
 slog.String("version", version))
 
+// Log security configuration
+apiKey := os.Getenv("FOUNDRY_API_KEY")
+corsOrigins := os.Getenv("FOUNDRY_CORS_ORIGINS")
+logger.Info("security config",
+slog.Bool("auth_enabled", apiKey != ""),
+slog.Bool("cors_configured", corsOrigins != ""))
+
 // OpenTelemetry
 otelShutdown, err := telemetry.Setup("foundry", cfg.OTLPEndpoint, logger)
 if err != nil {
