@@ -15,11 +15,23 @@ import (
 
 // rawWorkflow is the YAML-friendly representation before conversion.
 type rawWorkflow struct {
-	Name        string    `yaml:"name"`
-	Version     string    `yaml:"version"`
-	Description string    `yaml:"description,omitempty"`
-	CostBudget  float64   `yaml:"cost_budget,omitempty"`
-	Steps       []rawStep `yaml:"steps"`
+	Name        string          `yaml:"name"`
+	Version     string          `yaml:"version"`
+	Description string          `yaml:"description,omitempty"`
+	CostBudget  float64         `yaml:"cost_budget,omitempty"`
+	Routing     *rawRouting     `yaml:"routing,omitempty"`
+	Schedule    string          `yaml:"schedule,omitempty"`
+	Namespace   string          `yaml:"namespace,omitempty"`
+	Steps       []rawStep       `yaml:"steps"`
+}
+
+type rawRouting struct {
+	Policy           string    `yaml:"policy"`
+	BudgetThresholds []float64 `yaml:"budget_thresholds,omitempty"`
+	PreferredModels  []string  `yaml:"preferred_models,omitempty"`
+	FallbackChain    []string  `yaml:"fallback_chain,omitempty"`
+	MaxCostPerStep   float64   `yaml:"max_cost_per_step,omitempty"`
+	QualityThreshold float64   `yaml:"quality_threshold,omitempty"`
 }
 
 type rawStep struct {
@@ -32,6 +44,26 @@ type rawStep struct {
 	Timeout      string                 `yaml:"timeout,omitempty"`
 	CostModel    *rawCostModel          `yaml:"cost_model,omitempty"`
 	RetryPolicy  *rawRetryPolicy        `yaml:"retry_policy,omitempty"`
+	Guardrails   *rawGuardrails         `yaml:"guardrails,omitempty"`
+	SubWorkflow  *rawSubWorkflow        `yaml:"sub_workflow,omitempty"`
+}
+
+type rawGuardrails struct {
+	Pre  []rawGuardrailHook `yaml:"pre,omitempty"`
+	Post []rawGuardrailHook `yaml:"post,omitempty"`
+}
+
+type rawGuardrailHook struct {
+	Type     string                 `yaml:"type"`
+	Severity string                 `yaml:"severity"`
+	Config   map[string]interface{} `yaml:"config,omitempty"`
+}
+
+type rawSubWorkflow struct {
+	WorkflowRef string            `yaml:"workflow_ref"`
+	Version     string            `yaml:"version,omitempty"`
+	InputMap    map[string]string `yaml:"input_map,omitempty"`
+	OutputMap   map[string]string `yaml:"output_map,omitempty"`
 }
 
 type rawCostModel struct {
@@ -150,6 +182,22 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 			step.RetryPolicy = rp
 		}
 
+		if rs.Guardrails != nil {
+			step.Guardrails = convertGuardrails(rs.Guardrails)
+		}
+
+		if rs.SubWorkflow != nil {
+			if stepType != model.StepTypeWorkflow {
+				return nil, fmt.Errorf("step %s: sub_workflow config requires type 'workflow'", rs.ID)
+			}
+			step.SubWorkflow = &model.SubWorkflowConfig{
+				WorkflowRef: rs.SubWorkflow.WorkflowRef,
+				Version:     rs.SubWorkflow.Version,
+				InputMap:    rs.SubWorkflow.InputMap,
+				OutputMap:   rs.SubWorkflow.OutputMap,
+			}
+		}
+
 		steps = append(steps, step)
 	}
 
@@ -168,6 +216,19 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 		return nil, fmt.Errorf("dependency cycle: %w", err)
 	}
 
+	// Convert routing config
+	var routing *model.RoutingConfig
+	if raw.Routing != nil {
+		routing = &model.RoutingConfig{
+			Policy:           raw.Routing.Policy,
+			BudgetThresholds: raw.Routing.BudgetThresholds,
+			PreferredModels:  raw.Routing.PreferredModels,
+			FallbackChain:    raw.Routing.FallbackChain,
+			MaxCostPerStep:   raw.Routing.MaxCostPerStep,
+			QualityThreshold: raw.Routing.QualityThreshold,
+		}
+	}
+
 	now := time.Now().UTC()
 	return &model.Workflow{
 		ID:          uuid.New().String(),
@@ -176,6 +237,9 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 		Description: raw.Description,
 		Steps:       steps,
 		CostBudget:  raw.CostBudget,
+		Routing:     routing,
+		Schedule:    raw.Schedule,
+		Namespace:   raw.Namespace,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}, nil
@@ -183,7 +247,7 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 
 func parseStepType(s string) (model.StepType, error) {
 	switch model.StepType(s) {
-	case model.StepTypeInference, model.StepTypeIO, model.StepTypeCPU, model.StepTypeHumanApproval, model.StepTypeAgentLoop:
+	case model.StepTypeInference, model.StepTypeIO, model.StepTypeCPU, model.StepTypeHumanApproval, model.StepTypeAgentLoop, model.StepTypeWorkflow:
 		return model.StepType(s), nil
 	default:
 		return "", fmt.Errorf("unknown step type: %s", s)
@@ -213,4 +277,23 @@ func parseRetryPolicy(raw *rawRetryPolicy) (*model.RetryPolicy, error) {
 		rp.MaxInterval = d
 	}
 	return rp, nil
+}
+
+func convertGuardrails(raw *rawGuardrails) *model.GuardrailConfig {
+	gc := &model.GuardrailConfig{}
+	for _, h := range raw.Pre {
+		gc.Pre = append(gc.Pre, model.GuardrailHook{
+			Type:     h.Type,
+			Severity: h.Severity,
+			Config:   h.Config,
+		})
+	}
+	for _, h := range raw.Post {
+		gc.Post = append(gc.Post, model.GuardrailHook{
+			Type:     h.Type,
+			Severity: h.Severity,
+			Config:   h.Config,
+		})
+	}
+	return gc
 }
