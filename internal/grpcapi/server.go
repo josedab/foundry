@@ -229,7 +229,7 @@ func (s *Server) StreamExecution(ctx context.Context, executionID string, sendFn
 }
 
 // Health returns service health via gRPC.
-func (s *Server) Health(ctx context.Context) (map[string]string, error) {
+func (s *Server) Health(ctx context.Context) (map[string]interface{}, error) {
 	return s.handlers.Health(ctx)
 }
 

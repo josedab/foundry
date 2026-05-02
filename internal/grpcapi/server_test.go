@@ -77,8 +77,8 @@ func (h *mockHandlers) CancelExecution(_ context.Context, id string) error {
 	return exec.Transition(model.ExecutionCancelled)
 }
 
-func (h *mockHandlers) Health(_ context.Context) (map[string]string, error) {
-	return map[string]string{"status": "ok", "db": "connected"}, nil
+func (h *mockHandlers) Health(_ context.Context) (map[string]interface{}, error) {
+	return map[string]interface{}{"status": "ok", "db": "connected"}, nil
 }
 
 // handlerAdapter wraps mockHandlers to satisfy the api.Handlers interface used by Server.

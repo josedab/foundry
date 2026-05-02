@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime"
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/engine"
@@ -165,20 +166,47 @@ return err
 return h.store.UpdateExecution(ctx, exec)
 }
 
-// Health returns the service health status.
-func (h *Handlers) Health(ctx context.Context) (map[string]string, error) {
-if err := h.store.Ping(ctx); err != nil {
-return map[string]string{
-"status":  "degraded",
-"service": "foundry",
-"db":      "unreachable",
-}, fmt.Errorf("database ping failed: %w", err)
-}
-return map[string]string{
-"status":  "ok",
-"service": "foundry",
-"db":      "connected",
-}, nil
+// Health returns the service health status with dependency checks.
+func (h *Handlers) Health(ctx context.Context) (map[string]interface{}, error) {
+	result := map[string]interface{}{
+		"service": "foundry",
+	}
+
+	// Database check
+	dbStatus := "connected"
+	overallStatus := "ok"
+	var healthErr error
+	if err := h.store.Ping(ctx); err != nil {
+		dbStatus = "unreachable"
+		overallStatus = "degraded"
+		healthErr = fmt.Errorf("database ping failed: %w", err)
+	}
+	result["db"] = dbStatus
+
+	// Worker pool status
+	if h.pools != nil {
+		poolStats := make(map[string]interface{})
+		for name, stat := range h.pools.PoolStats() {
+			poolStats[name] = map[string]interface{}{
+				"size":           stat.Size,
+				"queue_length":   stat.QueueLen,
+				"queue_capacity": stat.QueueCap,
+			}
+		}
+		result["worker_pools"] = poolStats
+	}
+
+	// Memory usage
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	result["memory"] = map[string]interface{}{
+		"alloc_mb":       float64(m.Alloc) / 1024 / 1024,
+		"sys_mb":         float64(m.Sys) / 1024 / 1024,
+		"num_goroutines": runtime.NumGoroutine(),
+	}
+
+	result["status"] = overallStatus
+	return result, healthErr
 }
 
 // Stats returns service statistics.
