@@ -107,9 +107,17 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 		r.Handle("/metrics", promhttp.Handler())
 	}
 
-	// Dashboard (embedded SPA)
-	r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
-	r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(logger)))
+	// Dashboard (embedded SPA) — behind API key auth if configured
+	if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(apiKeyAuth(apiKey))
+			r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+			r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(logger)))
+		})
+	} else {
+		r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+		r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(logger)))
+	}
 
 	return s
 }
