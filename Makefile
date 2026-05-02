@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -27,17 +27,17 @@ fmt: ## Format code with gofmt and goimports
 	goimports -w .
 
 clean: ## Remove build artifacts, coverage files, and dev database
-	rm -rf bin/ coverage.out coverage.html foundry.db
+	rm -rf bin/ foundry sdk coverage.out coverage.html coverage_analysis.out foundry.db
 
 test-one: ## Run a single test (usage: make test-one RUN=TestName PKG=./path)
 	$(GO) test -race -count=1 -run $(RUN) $(PKG)
 
 run: build ## Build and run the foundry server
-	./bin/$(BINARY_NAME)
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; ./bin/$(BINARY_NAME)
 
 dev: ## Run with hot-reload via air (installs air if missing)
-	@which air > /dev/null 2>&1 || (echo "Installing air..." && go install github.com/air-verse/air@latest)
-	air
+	@which $(shell go env GOPATH)/bin/air > /dev/null 2>&1 || (echo "Installing air..." && go install github.com/air-verse/air@latest)
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; $(shell go env GOPATH)/bin/air
 
 docker-build: ## Build the Docker image
 	docker build -t foundry:$(VERSION) .
@@ -70,14 +70,15 @@ release: ## Create a release with goreleaser
 	@which goreleaser > /dev/null 2>&1 || (echo "goreleaser not found, install from https://goreleaser.com" && exit 1)
 	goreleaser release --clean
 
-seed: ## Seed example workflows into a running server
+seed: ## Seed example workflows into a running server (requires jq)
+	@command -v jq >/dev/null 2>&1 || { echo "Error: jq is required for seeding. Install it: brew install jq (macOS) or apt-get install jq (Linux)"; exit 1; }
 	@echo "Seeding Foundry with example workflows..."
 	@for f in examples/*.yaml; do \
 		echo "  → Deploying $$f"; \
 		curl -s -X POST http://localhost:8080/api/v1/workflows \
 			-H "Content-Type: application/json" \
-			-d "{\"definition\": $$(cat "$$f" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')}" \
-			| python3 -c 'import sys,json; r=json.load(sys.stdin); print("    ID:", r.get("id","?"), " Name:", r.get("name","?"))' 2>/dev/null || echo "    (failed)"; \
+			-d "$$(jq -n --arg def "$$(cat "$$f")" '{definition: $$def}')" \
+			| jq -r '"    ID: \(.id // "?")  Name: \(.name // "?")"' 2>/dev/null || echo "    (failed)"; \
 	done
 	@echo "Seed complete."
 
@@ -99,3 +100,9 @@ docs: ## Build the documentation website
 	cd website && npm run build
 
 .DEFAULT_GOAL := build
+
+setup: ## One-command project bootstrap (env + hooks + build)
+	@if [ ! -f .env ]; then cp .env.example .env && echo ".env created from .env.example"; else echo ".env already exists"; fi
+	@$(MAKE) install-hooks
+	@$(MAKE) build
+	@echo "Setup complete! Run 'make run' or 'make dev' to start the server."
