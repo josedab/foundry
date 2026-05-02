@@ -368,6 +368,10 @@ func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	ch := s.eventBus.Subscribe(id)
+	if ch == nil {
+		http.Error(w, "too many subscribers for this execution", http.StatusTooManyRequests)
+		return
+	}
 	defer s.eventBus.Unsubscribe(id, ch)
 
 	for {
@@ -382,7 +386,8 @@ func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, string(data))
+			eventType := strings.NewReplacer("\n", "", "\r", "").Replace(string(event.Type))
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, string(data))
 			flusher.Flush()
 		}
 	}
