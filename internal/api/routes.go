@@ -1,0 +1,99 @@
+package api
+
+import (
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/foundry-ai/foundry/internal/dashboard"
+)
+
+func (s *RESTServer) setupRoutes() {
+	r := s.router
+
+	// Middleware
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Heartbeat("/healthz"))
+	if os.Getenv("FOUNDRY_LOG_LEVEL") == "debug" {
+		r.Use(middleware.Logger)
+	}
+	r.Use(middleware.Recoverer)
+	r.Use(corsMiddleware)
+	r.Use(securityHeaders)
+
+	// Routes
+	r.Route("/api/v1", func(r chi.Router) {
+		// Request context deadline
+		r.Use(requestTimeout(30 * time.Second))
+
+		// API key authentication (when FOUNDRY_API_KEY is set)
+		if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+			r.Use(apiKeyAuth(apiKey))
+		}
+
+		// Rate limit mutation endpoints
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Throttle(100))
+			r.Use(requireJSON)
+			r.Post("/workflows", s.createWorkflow)
+			r.Delete("/workflows/{id}", s.deleteWorkflow)
+			r.Post("/workflows/{workflowID}/run", s.runWorkflow)
+			r.Post("/executions/{id}/cancel", s.cancelExecution)
+			r.Post("/executions/{id}/suspend", s.suspendExecution)
+			r.Post("/executions/{id}/resume", s.resumeExecution)
+			r.Post("/executions/{id}/rerun", s.rerunExecution)
+		})
+
+		// Read-only endpoints (higher throttle to prevent DB pool exhaustion)
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Throttle(200))
+			r.Get("/workflows", s.listWorkflows)
+			r.Get("/workflows/{id}", s.getWorkflow)
+			r.Get("/executions/{id}", s.getExecution)
+			r.Get("/executions", s.listExecutions)
+			r.Get("/executions/{id}/events", s.streamEvents)
+
+			// Health / status
+			r.Get("/health", s.health)
+			r.Get("/stats", s.stats)
+
+			// Schedules (read)
+			r.Get("/schedules", s.listSchedules)
+			r.Get("/schedules/{id}", s.getSchedule)
+
+			// Replay / time-travel debugging
+			r.Get("/executions/{id}/timeline", s.getExecutionTimeline)
+			r.Get("/executions/{id}/cost-breakdown", s.getCostBreakdown)
+		})
+	})
+
+	// Prometheus metrics (behind API key auth if configured)
+	if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(apiKeyAuth(apiKey))
+			r.Handle("/metrics", promhttp.Handler())
+		})
+	} else {
+		r.Handle("/metrics", promhttp.Handler())
+	}
+
+	// Dashboard (embedded SPA) — behind API key auth if configured
+	if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(apiKeyAuth(apiKey))
+			r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+			r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(s.logger)))
+		})
+	} else {
+		r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+		r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(s.logger)))
+	}
+
+	// OpenAPI spec
+	r.Get("/api/docs", serveOpenAPISpec)
+}
