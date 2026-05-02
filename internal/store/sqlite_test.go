@@ -299,3 +299,292 @@ func TestListExecutions_FilterByWorkflow(t *testing.T) {
 		t.Fatalf("expected workflow ID %s, got %s", wf1.ID, execs[0].WorkflowID)
 	}
 }
+
+func TestExecution_CreateGetRoundTrip(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("rt-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+
+	input := []byte(`{"key":"value"}`)
+	exec := model.NewExecution(wf.ID, 5.0, input)
+	if err := s.CreateExecution(ctx, exec); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.GetExecution(ctx, exec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != exec.ID {
+		t.Errorf("expected ID %s, got %s", exec.ID, got.ID)
+	}
+	if got.WorkflowID != wf.ID {
+		t.Errorf("expected workflow ID %s, got %s", wf.ID, got.WorkflowID)
+	}
+	if got.Status != model.ExecutionPending {
+		t.Errorf("expected pending, got %s", got.Status)
+	}
+	if got.CostBudget != 5.0 {
+		t.Errorf("expected budget 5.0, got %f", got.CostBudget)
+	}
+	if string(got.Input) != string(input) {
+		t.Errorf("expected input %s, got %s", input, got.Input)
+	}
+}
+
+func TestUpdateExecution_VersionConflict(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("conflict-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+
+	exec := model.NewExecution(wf.ID, 0, nil)
+	s.CreateExecution(ctx, exec)
+
+	// Transition sets previousUpdatedAt
+	exec.Transition(model.ExecutionRunning)
+	if err := s.UpdateExecution(ctx, exec); err != nil {
+		t.Fatalf("first update: %v", err)
+	}
+
+	// Now transition again to get a new previousUpdatedAt
+	exec.Transition(model.ExecutionSuspended)
+
+	// Directly update the row to simulate a concurrent writer
+	s.db.ExecContext(ctx, `UPDATE executions SET updated_at = datetime('now', '+1 minute') WHERE id = ?`, exec.ID)
+
+	err := s.UpdateExecution(ctx, exec)
+	if err != ErrConcurrentModification {
+		t.Fatalf("expected ErrConcurrentModification, got %v", err)
+	}
+}
+
+func TestListExecutions_Pagination(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("pag-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+
+	for i := 0; i < 5; i++ {
+		exec := model.NewExecution(wf.ID, 0, nil)
+		s.CreateExecution(ctx, exec)
+	}
+
+	// First page
+	execs, err := s.ListExecutions(ctx, wf.ID, 3, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(execs) != 3 {
+		t.Fatalf("expected 3, got %d", len(execs))
+	}
+
+	// Second page
+	execs, err = s.ListExecutions(ctx, wf.ID, 10, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(execs) != 2 {
+		t.Fatalf("expected 2, got %d", len(execs))
+	}
+}
+
+func TestListExecutions_AllWorkflows(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf1 := model.NewWorkflow("wf1", "1.0", []model.Step{{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"}})
+	wf2 := model.NewWorkflow("wf2", "1.0", []model.Step{{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"}})
+	s.CreateWorkflow(ctx, wf1)
+	s.CreateWorkflow(ctx, wf2)
+	s.CreateExecution(ctx, model.NewExecution(wf1.ID, 0, nil))
+	s.CreateExecution(ctx, model.NewExecution(wf2.ID, 0, nil))
+
+	// Empty workflowID lists all
+	execs, err := s.ListExecutions(ctx, "", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(execs) != 2 {
+		t.Fatalf("expected 2 executions across all workflows, got %d", len(execs))
+	}
+}
+
+func TestStepExecution_CreateUpdateRoundTrip(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("step-rt-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+	exec := model.NewExecution(wf.ID, 0, nil)
+	s.CreateExecution(ctx, exec)
+
+	se := model.NewStepExecution(exec.ID, "s1")
+	se.Input = []byte(`{"step_input":"data"}`)
+	s.CreateStepExecution(ctx, se)
+
+	// Transition and update
+	se.TransitionStep(model.StepReady)
+	se.TransitionStep(model.StepRunning)
+	if err := s.UpdateStepExecution(ctx, se); err != nil {
+		t.Fatalf("update step: %v", err)
+	}
+
+	got, _ := s.GetStepExecution(ctx, se.ID)
+	if got.Status != model.StepRunning {
+		t.Errorf("expected running, got %s", got.Status)
+	}
+	if got.StartedAt == nil {
+		t.Error("expected StartedAt to be set")
+	}
+}
+
+func TestListRunningExecutions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("run-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+
+	// Create one pending and one running
+	exec1 := model.NewExecution(wf.ID, 0, nil)
+	s.CreateExecution(ctx, exec1)
+
+	exec2 := model.NewExecution(wf.ID, 0, nil)
+	exec2.Transition(model.ExecutionRunning)
+	s.CreateExecution(ctx, exec2)
+
+	running, err := s.ListRunningExecutions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(running) != 1 {
+		t.Fatalf("expected 1 running execution, got %d", len(running))
+	}
+	if running[0].Status != model.ExecutionRunning {
+		t.Errorf("expected running status, got %s", running[0].Status)
+	}
+}
+
+func TestGetExecution_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetExecution(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Fatal("expected error for nonexistent execution")
+	}
+}
+
+func TestDeleteWorkflow_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	err := s.DeleteWorkflow(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Fatal("expected error for nonexistent workflow")
+	}
+}
+
+func TestCountWorkflows(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	count, _ := s.CountWorkflows(ctx)
+	if count != 0 {
+		t.Fatalf("expected 0, got %d", count)
+	}
+
+	wf := model.NewWorkflow("cnt-wf", "1.0", []model.Step{{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"}})
+	s.CreateWorkflow(ctx, wf)
+
+	count, _ = s.CountWorkflows(ctx)
+	if count != 1 {
+		t.Fatalf("expected 1, got %d", count)
+	}
+}
+
+func TestCountExecutions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	count, _ := s.CountExecutions(ctx)
+	if count != 0 {
+		t.Fatalf("expected 0, got %d", count)
+	}
+
+	wf := model.NewWorkflow("cnt-exec-wf", "1.0", []model.Step{{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"}})
+	s.CreateWorkflow(ctx, wf)
+	s.CreateExecution(ctx, model.NewExecution(wf.ID, 0, nil))
+
+	count, _ = s.CountExecutions(ctx)
+	if count != 1 {
+		t.Fatalf("expected 1, got %d", count)
+	}
+}
+
+func TestGetStepExecutionByStepID(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("by-step-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+		{ID: "s2", Name: "S2", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+	exec := model.NewExecution(wf.ID, 0, nil)
+	s.CreateExecution(ctx, exec)
+
+	se1 := model.NewStepExecution(exec.ID, "s1")
+	se2 := model.NewStepExecution(exec.ID, "s2")
+	s.CreateStepExecution(ctx, se1)
+	s.CreateStepExecution(ctx, se2)
+
+	got, err := s.GetStepExecutionByStepID(ctx, exec.ID, "s2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StepID != "s2" {
+		t.Errorf("expected s2, got %s", got.StepID)
+	}
+}
+
+func TestUpdateStepExecution_VersionConflict(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	wf := model.NewWorkflow("step-conflict-wf", "1.0", []model.Step{
+		{ID: "s1", Name: "S1", Type: model.StepTypeCPU, Handler: "noop"},
+	})
+	s.CreateWorkflow(ctx, wf)
+	exec := model.NewExecution(wf.ID, 0, nil)
+	s.CreateExecution(ctx, exec)
+
+	se := model.NewStepExecution(exec.ID, "s1")
+	s.CreateStepExecution(ctx, se)
+
+	// First update
+	se.TransitionStep(model.StepReady)
+	s.UpdateStepExecution(ctx, se)
+
+	// Transition again
+	se.TransitionStep(model.StepRunning)
+
+	// Directly update the row to simulate a concurrent writer
+	s.db.ExecContext(ctx, `UPDATE step_executions SET updated_at = datetime('now', '+1 minute') WHERE id = ?`, se.ID)
+
+	err := s.UpdateStepExecution(ctx, se)
+	if err != ErrConcurrentModification {
+		t.Fatalf("expected ErrConcurrentModification, got %v", err)
+	}
+}
