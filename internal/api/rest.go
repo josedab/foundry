@@ -356,6 +356,10 @@ func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Limit SSE connections to 30 minutes to prevent resource exhaustion
+	sseCtx, sseCancel := context.WithTimeout(r.Context(), 30*time.Minute)
+	defer sseCancel()
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -368,7 +372,7 @@ func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-sseCtx.Done():
 			return
 		case event, ok := <-ch:
 			if !ok {
@@ -457,8 +461,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		next.ServeHTTP(w, r)
 	})
 }
