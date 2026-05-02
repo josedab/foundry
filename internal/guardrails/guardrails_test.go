@@ -149,3 +149,231 @@ func TestShouldBlock(t *testing.T) {
 		t.Error("expected block when block severity present")
 	}
 }
+
+func TestShouldBlock_Empty(t *testing.T) {
+	if ShouldBlock(nil) {
+		t.Error("expected empty violations to not block")
+	}
+}
+
+func TestOutputValidator_MaxLength(t *testing.T) {
+	v := &OutputValidator{}
+	config := map[string]interface{}{"max_length": float64(5)}
+	result, err := v.Check(context.Background(), []byte("toolong"), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected failure for exceeding max length")
+	}
+}
+
+func TestOutputValidator_MinLength(t *testing.T) {
+	v := &OutputValidator{}
+	config := map[string]interface{}{"min_length": float64(100)}
+	result, err := v.Check(context.Background(), []byte("short"), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected failure for below min length")
+	}
+}
+
+func TestOutputValidator_RequiredFields(t *testing.T) {
+	v := &OutputValidator{}
+	config := map[string]interface{}{
+		"required_fields": []interface{}{"name", "age"},
+	}
+	result, err := v.Check(context.Background(), []byte(`{"name": "Alice"}`), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected failure for missing required field 'age'")
+	}
+	if len(result.Messages) != 1 {
+		t.Errorf("expected 1 message, got %d", len(result.Messages))
+	}
+}
+
+func TestOutputValidator_AllPass(t *testing.T) {
+	v := &OutputValidator{}
+	config := map[string]interface{}{
+		"max_length":      float64(1000),
+		"min_length":      float64(1),
+		"required_fields": []interface{}{"name"},
+	}
+	result, err := v.Check(context.Background(), []byte(`{"name": "Alice"}`), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Passed {
+		t.Errorf("expected pass, got messages: %v", result.Messages)
+	}
+}
+
+func TestOutputValidator_EmptyConfig(t *testing.T) {
+	v := &OutputValidator{}
+	result, err := v.Check(context.Background(), []byte("anything"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Passed {
+		t.Error("expected pass with empty config")
+	}
+}
+
+func TestPIIDetector_IPAddress(t *testing.T) {
+	d := &PIIDetector{}
+	result, err := d.Check(context.Background(), []byte("Server at 192.168.1.1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected IP address to be detected")
+	}
+}
+
+func TestPIIDetector_CombinedPII(t *testing.T) {
+	d := &PIIDetector{}
+	result, err := d.Check(context.Background(), []byte("Email: test@example.com Phone: 555-123-4567 IP: 10.0.0.1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected multiple PII types to be detected")
+	}
+	if len(result.Messages) < 3 {
+		t.Errorf("expected at least 3 PII messages, got %d", len(result.Messages))
+	}
+}
+
+func TestPIIDetector_TypeFilter(t *testing.T) {
+	d := &PIIDetector{}
+	config := map[string]interface{}{
+		"types": []interface{}{"email"},
+	}
+	result, err := d.Check(context.Background(), []byte("Call 555-123-4567"), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Passed {
+		t.Error("expected phone to pass when only checking email type")
+	}
+}
+
+func TestRegexGuardrail_MultiplePatterns(t *testing.T) {
+	r := &RegexGuardrail{}
+	config := map[string]interface{}{
+		"patterns": []interface{}{`\bpassword\b`, `\bsecret\b`, `\btoken\b`},
+	}
+	result, err := r.Check(context.Background(), []byte("my password and secret"), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected failure")
+	}
+	if len(result.Messages) != 2 {
+		t.Errorf("expected 2 matches, got %d", len(result.Messages))
+	}
+}
+
+func TestRegexGuardrail_InvalidRegex(t *testing.T) {
+	r := &RegexGuardrail{}
+	config := map[string]interface{}{
+		"patterns": []interface{}{"[invalid"},
+	}
+	result, err := r.Check(context.Background(), []byte("test"), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Passed {
+		t.Error("expected failure for invalid regex")
+	}
+}
+
+func TestRegexGuardrail_EmptyPatterns(t *testing.T) {
+	r := &RegexGuardrail{}
+	result, err := r.Check(context.Background(), []byte("test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Passed {
+		t.Error("expected pass with no patterns")
+	}
+}
+
+func TestRunHooks_UnknownGuardrail(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	engine := NewEngine(logger)
+
+	hooks := []HookConfig{
+		{Type: "nonexistent_guardrail", Severity: "block"},
+	}
+	violations, err := engine.RunHooks(context.Background(), hooks, []byte("data"), "exec-1", "step-1", PhasePre)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Errorf("expected 0 violations for unknown guardrail, got %d", len(violations))
+	}
+}
+
+func TestRunHooks_EmptyHooks(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	engine := NewEngine(logger)
+
+	violations, err := engine.RunHooks(context.Background(), nil, []byte("data"), "exec-1", "step-1", PhasePre)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Errorf("expected 0 violations, got %d", len(violations))
+	}
+}
+
+func TestRunHooks_DefaultSeverity(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	engine := NewEngine(logger)
+
+	hooks := []HookConfig{
+		{Type: "pii_detection", Severity: ""}, // empty severity defaults to warn
+	}
+	violations, err := engine.RunHooks(context.Background(), hooks, []byte("test@example.com"), "exec-1", "step-1", PhasePre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(violations) == 0 {
+		t.Fatal("expected at least 1 violation")
+	}
+	if violations[0].Severity != SeverityWarn {
+		t.Errorf("expected warn severity, got %s", violations[0].Severity)
+	}
+}
+
+func TestRunHooks_PhaseTracking(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	engine := NewEngine(logger)
+
+	hooks := []HookConfig{
+		{Type: "pii_detection", Severity: "warn"},
+	}
+	violations, _ := engine.RunHooks(context.Background(), hooks, []byte("test@example.com"), "exec-1", "step-1", PhasePost)
+	if len(violations) == 0 {
+		t.Fatal("expected violations")
+	}
+	if violations[0].Phase != PhasePost {
+		t.Errorf("expected post phase, got %s", violations[0].Phase)
+	}
+}
+
+func TestGetViolations_Empty(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	engine := NewEngine(logger)
+	violations := engine.GetViolations("nonexistent")
+	if len(violations) != 0 {
+		t.Errorf("expected 0 violations, got %d", len(violations))
+	}
+}
