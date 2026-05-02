@@ -34,7 +34,7 @@ const (
 type WebhookConfig struct {
 	URL       string      `yaml:"url" json:"url"`
 	Events    []EventType `yaml:"events" json:"events"`
-	Secret    string      `yaml:"secret,omitempty" json:"-"`
+	Secret    string      `yaml:"-" json:"-"`
 	Headers   map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
 	Type      string      `yaml:"type,omitempty" json:"type,omitempty"` // "slack", "pagerduty", or ""
 	Channel   string      `yaml:"channel,omitempty" json:"channel,omitempty"`
