@@ -13,7 +13,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -82,6 +85,7 @@ type Engine struct {
 	queue          chan *deliveryJob
 	records        []DeliveryRecord
 	retryIntervals []time.Duration
+	allowLocalhost bool // for testing only
 }
 
 type deliveryJob struct {
@@ -106,13 +110,21 @@ func NewEngine(logger *slog.Logger) *Engine {
 	}
 }
 
-// Register adds a webhook configuration.
+// Register adds a webhook configuration after validating the URL.
 func (e *Engine) Register(config *WebhookConfig) {
+	if !e.allowLocalhost {
+		if err := validateWebhookURL(config.URL); err != nil {
+			e.logger.Warn("webhook registration rejected: SSRF risk",
+				slog.String("url", sanitizeURL(config.URL)),
+				slog.String("error", err.Error()))
+			return
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.hooks = append(e.hooks, config)
 	e.logger.Info("webhook registered",
-		slog.String("url", config.URL),
+		slog.String("url", sanitizeURL(config.URL)),
 		slog.String("type", config.Type),
 		slog.Int("events", len(config.Events)))
 }
@@ -162,7 +174,7 @@ func (e *Engine) Emit(event EventType, payload *WebhookPayload) {
 			case e.queue <- &deliveryJob{config: hook, payload: payload}:
 			default:
 				e.logger.Warn("webhook queue full, dropping event",
-					slog.String("url", hook.URL),
+					slog.String("url", sanitizeURL(hook.URL)),
 					slog.String("event", string(event)))
 			}
 		}
@@ -199,18 +211,18 @@ func (e *Engine) deliver(ctx context.Context, job *deliveryJob) {
 		err := e.sendRequest(job)
 		if err == nil {
 			e.logger.Debug("webhook delivered",
-				slog.String("url", job.config.URL),
+				slog.String("url", sanitizeURL(job.config.URL)),
 				slog.String("event", string(job.payload.Event)))
 			return
 		}
 		lastErr = err
 		e.logger.Warn("webhook delivery failed",
-			slog.String("url", job.config.URL),
+			slog.String("url", sanitizeURL(job.config.URL)),
 			slog.Int("attempt", attempt+1),
 			slog.String("error", err.Error()))
 	}
 	e.logger.Error("webhook delivery exhausted retries",
-		slog.String("url", job.config.URL),
+		slog.String("url", sanitizeURL(job.config.URL)),
 		slog.String("event", string(job.payload.Event)),
 		slog.String("error", lastErr.Error()))
 }
@@ -238,8 +250,18 @@ func (e *Engine) sendRequest(job *deliveryJob) error {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Foundry-Webhook/1.0")
 
-	// Add custom headers
+	// Add custom headers (block overriding critical headers)
+	protectedHeaders := map[string]bool{
+		"content-type":        true,
+		"user-agent":          true,
+		"host":                true,
+		"authorization":       true,
+		"x-foundry-signature": true,
+	}
 	for k, v := range job.config.Headers {
+		if protectedHeaders[strings.ToLower(k)] {
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 
@@ -346,4 +368,63 @@ func computeHMAC(message, secret []byte) string {
 func VerifySignature(payload []byte, signature, secret string) bool {
 	expected := "sha256=" + computeHMAC(payload, []byte(secret))
 	return hmac.Equal([]byte(expected), []byte(signature))
+}
+
+// validateWebhookURL rejects URLs targeting private/reserved IP ranges (SSRF protection).
+func validateWebhookURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return fmt.Errorf("unsupported scheme: %s", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("empty hostname")
+	}
+	// Block well-known localhost names
+	lower := strings.ToLower(host)
+	if lower == "localhost" || lower == "ip6-localhost" || lower == "ip6-loopback" {
+		return fmt.Errorf("localhost URLs are not allowed")
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		// Resolve hostname to check resolved IPs
+		addrs, err := net.LookupIP(host)
+		if err != nil {
+			return fmt.Errorf("DNS resolution failed: %w", err)
+		}
+		for _, addr := range addrs {
+			if isPrivateIP(addr) {
+				return fmt.Errorf("resolved to private/reserved IP: %s", addr)
+			}
+		}
+		return nil
+	}
+	if isPrivateIP(ip) {
+		return fmt.Errorf("private/reserved IP addresses are not allowed: %s", ip)
+	}
+	return nil
+}
+
+// isPrivateIP returns true if the IP is in a private, loopback, or reserved range.
+func isPrivateIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+}
+
+// sanitizeURL redacts query parameters from a URL for safe logging.
+func sanitizeURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "***"
+	}
+	if u.RawQuery != "" {
+		u.RawQuery = "REDACTED"
+	}
+	if u.User != nil {
+		u.User = url.User("***")
+	}
+	return u.String()
 }

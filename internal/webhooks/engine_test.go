@@ -15,7 +15,9 @@ import (
 
 func newTestEngine() *Engine {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	return NewEngine(logger)
+	e := NewEngine(logger)
+	e.allowLocalhost = true
+	return e
 }
 
 func TestRegisterAndEmit(t *testing.T) {
@@ -315,8 +317,8 @@ func TestStartContextCancellation(t *testing.T) {
 func TestRegisterFromWorkflow(t *testing.T) {
 	e := newTestEngine()
 	configs := []WebhookConfig{
-		{URL: "http://a.com", Events: []EventType{EventCompleted}},
-		{URL: "http://b.com", Events: []EventType{EventFailed}},
+		{URL: "https://example.com/hook1", Events: []EventType{EventCompleted}},
+		{URL: "https://example.com/hook2", Events: []EventType{EventFailed}},
 	}
 	e.RegisterFromWorkflow(configs)
 	if len(e.hooks) != 2 {
