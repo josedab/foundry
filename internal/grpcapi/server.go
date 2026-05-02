@@ -108,6 +108,11 @@ func (s *Server) Stop() {
 	s.server.GracefulStop()
 }
 
+// ForceStop immediately stops the gRPC server, terminating all in-flight RPCs.
+func (s *Server) ForceStop() {
+	s.server.Stop()
+}
+
 // GRPCServer returns the underlying grpc.Server for registration.
 func (s *Server) GRPCServer() *grpc.Server {
 	return s.server
