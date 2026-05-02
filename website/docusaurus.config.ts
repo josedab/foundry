@@ -18,6 +18,7 @@ const config: Config = {
   projectName: 'foundry',
 
   onBrokenLinks: 'throw',
+  onBrokenMarkdownLinks: 'warn',
 
   markdown: {
     mermaid: true,
@@ -68,7 +69,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/foundry-social-card.png',
+    image: 'img/docusaurus-social-card.jpg',
     colorMode: {
       defaultMode: 'dark',
       respectPrefersColorScheme: true,
