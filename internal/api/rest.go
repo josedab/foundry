@@ -43,13 +43,13 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 	// Middleware
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
+	r.Use(middleware.Heartbeat("/healthz"))
 	if os.Getenv("FOUNDRY_LOG_LEVEL") == "debug" {
 		r.Use(middleware.Logger)
 	}
 	r.Use(middleware.Recoverer)
 	r.Use(corsMiddleware)
 	r.Use(securityHeaders)
-	r.Use(middleware.Heartbeat("/healthz"))
 
 	// Routes
 	r.Route("/api/v1", func(r chi.Router) {
