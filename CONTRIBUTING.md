@@ -17,8 +17,19 @@ Thank you for your interest in contributing to Foundry! This guide will help you
 git clone https://github.com/foundry-ai/foundry.git
 cd foundry
 
-# Copy environment config
+# One-command setup (copies .env, installs hooks, builds)
+make setup
+
+# Run the server (dev mode with SQLite)
+make run
+```
+
+Or step-by-step:
+
+```bash
+# Copy environment config and load it into your shell
 cp .env.example .env
+source .env
 
 # Install git pre-commit hooks
 make install-hooks
@@ -68,6 +79,7 @@ Run `make help` for a quick reference. The full list:
 | Target | Description |
 |--------|-------------|
 | `make build` | Build the foundry binary into `bin/` |
+| `make setup` | One-command project bootstrap (env + hooks + build) |
 | `make test` | Run all tests with race detection |
 | `make test-one` | Run a single test (`make test-one RUN=TestName PKG=./path`) |
 | `make test-coverage` | Run tests with coverage report (HTML output) |
@@ -75,8 +87,8 @@ Run `make help` for a quick reference. The full list:
 | `make lint` | Run `golangci-lint` |
 | `make fmt` | Format code with `gofmt` and `goimports` |
 | `make check` | Run `fmt`, `lint`, and `test` in sequence |
-| `make run` | Build and run the Foundry server |
-| `make dev` | Run with hot-reload via `air` (installs `air` if missing) |
+| `make run` | Build and run the Foundry server (auto-loads `.env` if present) |
+| `make dev` | Run with hot-reload via `air` (auto-loads `.env` if present) |
 | `make clean` | Remove build artifacts, coverage files, and dev database |
 | `make seed` | Seed example workflows into a running server |
 | `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
