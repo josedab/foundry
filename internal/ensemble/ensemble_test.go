@@ -44,6 +44,7 @@ func setupTestRegistry() *llm.Registry {
 }
 
 func TestMajorityVote(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -78,6 +79,7 @@ func TestMajorityVote(t *testing.T) {
 }
 
 func TestWeightedVote(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -104,6 +106,7 @@ func TestWeightedVote(t *testing.T) {
 }
 
 func TestParseConfig(t *testing.T) {
+	t.Parallel()
 	config := map[string]interface{}{
 		"strategy":    "majority_vote",
 		"judge_model": "gpt-4o",
@@ -129,6 +132,7 @@ func TestParseConfig(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		config  EnsembleConfig
@@ -176,6 +180,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestParseConfigErrors(t *testing.T) {
+	t.Parallel()
 	_, err := ParseConfig(map[string]interface{}{})
 	if err == nil {
 		t.Error("expected error for missing models")
@@ -190,6 +195,7 @@ func TestParseConfigErrors(t *testing.T) {
 }
 
 func TestJudgeVote_ValidResponse(t *testing.T) {
+	t.Parallel()
 	// Create a registry with a judge model that returns valid JSON
 	logger := slog.Default()
 	reg := llm.NewRegistry(logger)
@@ -228,6 +234,7 @@ func TestJudgeVote_ValidResponse(t *testing.T) {
 }
 
 func TestJudgeVote_InvalidJSON_FallbackToMajority(t *testing.T) {
+	t.Parallel()
 	logger := slog.Default()
 	reg := llm.NewRegistry(logger)
 	reg.Register(&mockProvider{
@@ -265,6 +272,7 @@ func TestJudgeVote_InvalidJSON_FallbackToMajority(t *testing.T) {
 }
 
 func TestAllModelsFailed(t *testing.T) {
+	t.Parallel()
 	logger := slog.Default()
 	reg := llm.NewRegistry(logger)
 	reg.Register(&mockProvider{
@@ -291,6 +299,7 @@ func TestAllModelsFailed(t *testing.T) {
 }
 
 func TestRun_NoModels(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -308,6 +317,7 @@ func TestRun_NoModels(t *testing.T) {
 }
 
 func TestRun_DefaultStrategy(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -330,6 +340,7 @@ func TestRun_DefaultStrategy(t *testing.T) {
 }
 
 func TestCostAggregation(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -355,6 +366,7 @@ func TestCostAggregation(t *testing.T) {
 }
 
 func TestMakeStepHandler(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -379,6 +391,7 @@ func TestMakeStepHandler(t *testing.T) {
 }
 
 func TestMakeStepHandler_WithInput(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 	handler := exec.MakeStepHandler()
@@ -399,6 +412,7 @@ func TestMakeStepHandler_WithInput(t *testing.T) {
 }
 
 func TestMakeStepHandler_NoMessages(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 	handler := exec.MakeStepHandler()
@@ -415,6 +429,7 @@ func TestMakeStepHandler_NoMessages(t *testing.T) {
 }
 
 func TestMajorityVote_AllUnique(t *testing.T) {
+	t.Parallel()
 	responses := []ModelResponse{
 		{Model: "a", Content: "Unique A"},
 		{Model: "b", Content: "Unique B"},
@@ -434,6 +449,7 @@ func TestMajorityVote_AllUnique(t *testing.T) {
 }
 
 func TestWeightedVote_DefaultWeights(t *testing.T) {
+	t.Parallel()
 	config := &EnsembleConfig{
 		Models: []ModelWeight{
 			{Model: "a", Weight: 0},
@@ -454,6 +470,7 @@ func TestWeightedVote_DefaultWeights(t *testing.T) {
 }
 
 func TestJudgeVote_MissingJudgeModel(t *testing.T) {
+	t.Parallel()
 	reg := setupTestRegistry()
 	exec := NewExecutor(reg, slog.Default())
 
@@ -474,6 +491,7 @@ func TestJudgeVote_MissingJudgeModel(t *testing.T) {
 }
 
 func TestValidate_NegativeWeight(t *testing.T) {
+	t.Parallel()
 	config := EnsembleConfig{
 		Strategy: StrategyMajorityVote,
 		Models:   []ModelWeight{{Model: "m1", Weight: -1.0}},
@@ -485,6 +503,7 @@ func TestValidate_NegativeWeight(t *testing.T) {
 }
 
 func TestValidate_EmptyModelName(t *testing.T) {
+	t.Parallel()
 	config := EnsembleConfig{
 		Strategy: StrategyMajorityVote,
 		Models:   []ModelWeight{{Model: "", Weight: 1.0}},
@@ -496,6 +515,7 @@ func TestValidate_EmptyModelName(t *testing.T) {
 }
 
 func TestParseConfig_Timeout(t *testing.T) {
+	t.Parallel()
 	config := map[string]interface{}{
 		"models":  []interface{}{"model-a"},
 		"timeout": "5s",
@@ -510,6 +530,7 @@ func TestParseConfig_Timeout(t *testing.T) {
 }
 
 func TestParseConfig_InvalidModelEntry(t *testing.T) {
+	t.Parallel()
 	_, err := ParseConfig(map[string]interface{}{
 		"models": []interface{}{42},
 	})
@@ -519,6 +540,7 @@ func TestParseConfig_InvalidModelEntry(t *testing.T) {
 }
 
 func TestParseConfig_EmptyModelName(t *testing.T) {
+	t.Parallel()
 	_, err := ParseConfig(map[string]interface{}{
 		"models": []interface{}{
 			map[string]interface{}{"model": "", "weight": 1.0},
