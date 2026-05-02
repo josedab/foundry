@@ -177,7 +177,7 @@ func (e *Engine) matchesEvent(config *WebhookConfig, event EventType) bool {
 	return false
 }
 
-func (e *Engine) deliver(_ context.Context, job *deliveryJob) {
+func (e *Engine) deliver(ctx context.Context, job *deliveryJob) {
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
@@ -185,7 +185,11 @@ func (e *Engine) deliver(_ context.Context, job *deliveryJob) {
 			if idx >= len(retryIntervals) {
 				idx = len(retryIntervals) - 1
 			}
-			time.Sleep(retryIntervals[idx])
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(retryIntervals[idx]):
+			}
 		}
 
 		err := e.sendRequest(job)
