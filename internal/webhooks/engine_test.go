@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -108,9 +109,12 @@ func TestVerifySignature(t *testing.T) {
 }
 
 func TestCustomHeaders(t *testing.T) {
+	var mu sync.Mutex
 	var gotHeader string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotHeader = r.Header.Get("X-Custom-Header")
+		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -129,7 +133,13 @@ func TestCustomHeaders(t *testing.T) {
 	e.Emit(EventCompleted, &WebhookPayload{ExecutionID: "e1"})
 
 	deadline := time.After(5 * time.Second)
-	for gotHeader == "" {
+	for {
+		mu.Lock()
+		h := gotHeader
+		mu.Unlock()
+		if h != "" {
+			break
+		}
 		select {
 		case <-deadline:
 			t.Fatal("timed out waiting for webhook")
@@ -137,15 +147,20 @@ func TestCustomHeaders(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
+	mu.Lock()
 	if gotHeader != "custom-value" {
 		t.Errorf("expected custom-value, got %s", gotHeader)
 	}
+	mu.Unlock()
 }
 
 func TestHMACSignatureHeader(t *testing.T) {
+	var mu sync.Mutex
 	var gotSig string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotSig = r.Header.Get("X-Foundry-Signature")
+		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -164,7 +179,13 @@ func TestHMACSignatureHeader(t *testing.T) {
 	e.Emit(EventCompleted, &WebhookPayload{ExecutionID: "e1"})
 
 	deadline := time.After(5 * time.Second)
-	for gotSig == "" {
+	for {
+		mu.Lock()
+		s := gotSig
+		mu.Unlock()
+		if s != "" {
+			break
+		}
 		select {
 		case <-deadline:
 			t.Fatal("timed out")
@@ -172,9 +193,11 @@ func TestHMACSignatureHeader(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
+	mu.Lock()
 	if len(gotSig) < 10 {
 		t.Errorf("expected sha256= signature, got %s", gotSig)
 	}
+	mu.Unlock()
 }
 
 func TestSlackFormatting(t *testing.T) {
@@ -343,6 +366,10 @@ func TestHTTP4xxNoRetry(t *testing.T) {
 	defer server.Close()
 
 	e := newTestEngine()
+	origIntervals := retryIntervals
+	retryIntervals = []time.Duration{1 * time.Millisecond, 1 * time.Millisecond, 1 * time.Millisecond}
+	defer func() { retryIntervals = origIntervals }()
+
 	job := &deliveryJob{
 		config:  &WebhookConfig{URL: server.URL},
 		payload: &WebhookPayload{Event: EventCompleted, Timestamp: time.Now()},
@@ -407,6 +434,43 @@ func TestDelivery_SuccessAfterRetry(t *testing.T) {
 
 	if attempts.Load() != 3 {
 		t.Errorf("expected 3 attempts (2 fail + 1 success), got %d", attempts.Load())
+	}
+}
+
+func TestDelivery_ContextCancellation(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	e := newTestEngine()
+	origIntervals := retryIntervals
+	retryIntervals = []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, 500 * time.Millisecond}
+	defer func() { retryIntervals = origIntervals }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &deliveryJob{
+		config:  &WebhookConfig{URL: server.URL},
+		payload: &WebhookPayload{Event: EventCompleted, Timestamp: time.Now()},
+	}
+
+	done := make(chan struct{})
+	go func() {
+		e.deliver(ctx, job)
+		close(done)
+	}()
+
+	// Cancel after first attempt completes but before retries finish
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	select {
+	case <-done:
+		// deliver exited cleanly
+	case <-time.After(2 * time.Second):
+		t.Fatal("deliver did not exit after context cancellation")
 	}
 }
 
