@@ -9,10 +9,23 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
+
+var allowedQualities = map[string]bool{"": true, "standard": true, "hd": true}
+var allowedSizes = map[string]bool{
+	"": true, "256x256": true, "512x512": true, "1024x1024": true,
+	"1024x1792": true, "1792x1024": true,
+}
+var allowedVoices = map[string]bool{
+	"": true, "alloy": true, "echo": true, "fable": true,
+	"onyx": true, "nova": true, "shimmer": true,
+}
+var allowedInputFormats = map[string]bool{"base64": true, "url": true, "file_path": true}
+var allowedOutputFormats = map[string]bool{"base64": true, "url": true, "text": true}
 
 // Modality defines the type of multimodal input/output.
 type Modality string
@@ -153,18 +166,44 @@ func ParseConfig(config map[string]interface{}) (*MultimodalConfig, error) {
 	}
 
 	if v, ok := config["input_format"].(string); ok {
+		if !allowedInputFormats[v] {
+			return nil, fmt.Errorf("invalid input_format %q; allowed: base64, url, file_path", v)
+		}
 		mc.InputFormat = v
 	}
 	if v, ok := config["output_format"].(string); ok {
+		if !allowedOutputFormats[v] {
+			return nil, fmt.Errorf("invalid output_format %q; allowed: base64, url, text", v)
+		}
 		mc.OutputFormat = v
 	}
 	if v, ok := config["max_tokens"].(float64); ok {
 		mc.MaxTokens = int(v)
 	}
+
 	mc.Quality, _ = config["quality"].(string)
+	if !allowedQualities[mc.Quality] {
+		return nil, fmt.Errorf("invalid quality %q; allowed: standard, hd", mc.Quality)
+	}
 	mc.Size, _ = config["size"].(string)
+	if !allowedSizes[mc.Size] {
+		return nil, fmt.Errorf("invalid size %q; allowed: 256x256, 512x512, 1024x1024, 1024x1792, 1792x1024", mc.Size)
+	}
 	mc.Voice, _ = config["voice"].(string)
+	if !allowedVoices[mc.Voice] {
+		return nil, fmt.Errorf("invalid voice %q; allowed: alloy, echo, fable, onyx, nova, shimmer", mc.Voice)
+	}
 	mc.Language, _ = config["language"].(string)
+
+	// Validate file_path input format to prevent path traversal
+	if mc.InputFormat == "file_path" {
+		if fp, ok := config["file_path"].(string); ok && fp != "" {
+			cleaned := filepath.Clean(fp)
+			if strings.Contains(cleaned, "..") {
+				return nil, fmt.Errorf("file_path must not contain path traversal (..)")
+			}
+		}
+	}
 
 	return mc, nil
 }
