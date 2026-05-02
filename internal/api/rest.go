@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,21 +17,26 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/foundry-ai/foundry/internal/dashboard"
+	"github.com/foundry-ai/foundry/internal/events"
 )
 
 // RESTServer provides the HTTP/REST API.
 type RESTServer struct {
 	router   *chi.Mux
 	handlers *Handlers
+	eventBus *events.Bus
 	logger   *slog.Logger
 }
 
 // NewRESTServer creates a new REST API server.
-func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
+func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger) *RESTServer {
 	r := chi.NewRouter()
 	s := &RESTServer{
 		router:   r,
 		handlers: handlers,
+		eventBus: eventBus,
 		logger:   logger,
 	}
 
@@ -74,6 +80,7 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 			r.Get("/workflows/{id}", s.getWorkflow)
 			r.Get("/executions/{id}", s.getExecution)
 			r.Get("/executions", s.listExecutions)
+			r.Get("/executions/{id}/events", s.streamEvents)
 
 			// Health / status
 			r.Get("/health", s.health)
@@ -90,6 +97,10 @@ func NewRESTServer(handlers *Handlers, logger *slog.Logger) *RESTServer {
 	} else {
 		r.Handle("/metrics", promhttp.Handler())
 	}
+
+	// Dashboard (embedded SPA)
+	r.Handle("/dashboard", http.RedirectHandler("/dashboard/", http.StatusMovedPermanently))
+	r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(logger)))
 
 	return s
 }
@@ -274,6 +285,47 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, r, http.StatusInternalServerError, "streaming not supported")
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	ch := s.eventBus.Subscribe(id)
+	defer s.eventBus.Unsubscribe(id, ch)
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case event, ok := <-ch:
+			if !ok {
+				return
+			}
+			data, err := json.Marshal(event)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, string(data))
+			flusher.Flush()
+		}
+	}
+}
+
 // requestTimeout sets a deadline on the request context.
 func requestTimeout(d time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -347,7 +399,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})

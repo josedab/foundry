@@ -12,6 +12,7 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/engine"
+	"github.com/foundry-ai/foundry/internal/events"
 	"github.com/foundry-ai/foundry/internal/model"
 	"github.com/foundry-ai/foundry/internal/store"
 	"github.com/foundry-ai/foundry/internal/worker"
@@ -45,7 +46,8 @@ func setupTestServer(t *testing.T) (*RESTServer, *store.SQLiteStore) {
 	pools := worker.NewPoolManager(logger, map[string]int{"default": 2})
 
 	handlers := NewHandlers(s, sched, exec, tracker, pools, logger)
-	server := NewRESTServer(handlers, logger)
+	eventBus := events.NewBus(256)
+	server := NewRESTServer(handlers, eventBus, logger)
 	return server, s
 }
 
