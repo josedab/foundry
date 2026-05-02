@@ -32,6 +32,7 @@ Thumbs.db
 /tmp/
 coverage.out
 coverage.html
+coverage_analysis.out
 
 # Docker
 docker-compose.override.yml
