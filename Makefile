@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -61,6 +61,15 @@ docker-logs: ## Tail docker compose logs
 
 docker-restart: ## Restart all docker compose services
 	docker compose down -v && docker compose up -d
+
+docker-dev: ## Start dev environment with docker-compose + hot-reload (no local Go needed)
+	docker compose up -d postgres
+	@echo "Waiting for PostgreSQL to be healthy..."
+	@for i in $$(seq 1 30); do \
+		docker compose exec -T postgres pg_isready -U foundry > /dev/null 2>&1 && break; \
+		sleep 1; \
+	done
+	FOUNDRY_DATABASE_URL="postgres://foundry:foundry@localhost:5432/foundry?sslmode=disable" $(MAKE) dev
 
 verify-deps: ## Verify and tidy Go module dependencies
 	$(GO) mod verify
