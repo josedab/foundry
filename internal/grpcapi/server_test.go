@@ -190,7 +190,7 @@ func TestStreamExecution(t *testing.T) {
 	// Start streaming in goroutine
 	done := make(chan error, 1)
 	go func() {
-		done <- s.StreamExecution(execID, func(event *ExecutionEvent) error {
+		done <- s.StreamExecution(context.Background(), execID, func(event *ExecutionEvent) error {
 			received = append(received, event)
 			return nil
 		})
@@ -230,7 +230,7 @@ func TestStreamExecution_SendError(t *testing.T) {
 	execID := "exec-error-test"
 	done := make(chan error, 1)
 	go func() {
-		done <- s.StreamExecution(execID, func(event *ExecutionEvent) error {
+		done <- s.StreamExecution(context.Background(), execID, func(event *ExecutionEvent) error {
 			return errors.New("send error")
 		})
 	}()

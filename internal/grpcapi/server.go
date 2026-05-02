@@ -194,28 +194,38 @@ func (s *Server) CancelExecution(ctx context.Context, id string) error {
 	return nil
 }
 
-// StreamExecution sends server-streaming execution events.
-func (s *Server) StreamExecution(executionID string, sendFn func(*ExecutionEvent) error) error {
+// StreamExecution sends server-streaming execution events with a 30-minute timeout.
+func (s *Server) StreamExecution(ctx context.Context, executionID string, sendFn func(*ExecutionEvent) error) error {
+	streamCtx, streamCancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer streamCancel()
+
 	ch := s.eventBus.Subscribe(executionID)
 	if ch == nil {
 		return status.Errorf(codes.ResourceExhausted, "too many subscribers for this execution")
 	}
 	defer s.eventBus.Unsubscribe(executionID, ch)
 
-	for event := range ch {
-		execEvent := &ExecutionEvent{
-			Type:        string(event.Type),
-			ExecutionID: event.ExecutionID,
-			StepID:      event.StepID,
-			Data:        event.Data,
-			CostUSD:     event.CostUSD,
-			Timestamp:   event.Timestamp,
-		}
-		if err := sendFn(execEvent); err != nil {
-			return err
+	for {
+		select {
+		case <-streamCtx.Done():
+			return nil
+		case event, ok := <-ch:
+			if !ok {
+				return nil
+			}
+			execEvent := &ExecutionEvent{
+				Type:        string(event.Type),
+				ExecutionID: event.ExecutionID,
+				StepID:      event.StepID,
+				Data:        event.Data,
+				CostUSD:     event.CostUSD,
+				Timestamp:   event.Timestamp,
+			}
+			if err := sendFn(execEvent); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
 }
 
 // Health returns service health via gRPC.
