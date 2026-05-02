@@ -333,6 +333,7 @@ func truncate(s string, maxLen int) string {
 
 // BuiltinTemplates returns a set of default workflow templates.
 func BuiltinTemplates() []Template {
+	initExampleDefinitions()
 	return []Template{
 		{
 			ID:       "builtin-rag-pipeline",
@@ -359,28 +360,32 @@ func BuiltinTemplates() []Template {
 
 var exampleRAGDefinition string
 var exampleModerationDefinition string
+var exampleDefsOnce sync.Once
 
-func init() {
-	ragDef := map[string]interface{}{
-		"name":    "rag-pipeline",
-		"version": "1.0.0",
-		"steps": []map[string]interface{}{
-			{"id": "embed", "name": "Embed Query", "type": "inference", "handler": "openai.chat"},
-			{"id": "search", "name": "Search Documents", "type": "io", "handler": "knowledge_base.search", "dependencies": []string{"embed"}},
-			{"id": "synthesize", "name": "Synthesize Answer", "type": "inference", "handler": "openai.chat", "dependencies": []string{"search"}},
-		},
-	}
-	ragBytes, _ := json.MarshalIndent(ragDef, "", "  ")
-	exampleRAGDefinition = string(ragBytes)
+// initExampleDefinitions builds the example workflow definitions as JSON strings.
+func initExampleDefinitions() {
+	exampleDefsOnce.Do(func() {
+		ragDef := map[string]interface{}{
+			"name":    "rag-pipeline",
+			"version": "1.0.0",
+			"steps": []map[string]interface{}{
+				{"id": "embed", "name": "Embed Query", "type": "inference", "handler": "openai.chat"},
+				{"id": "search", "name": "Search Documents", "type": "io", "handler": "knowledge_base.search", "dependencies": []string{"embed"}},
+				{"id": "synthesize", "name": "Synthesize Answer", "type": "inference", "handler": "openai.chat", "dependencies": []string{"search"}},
+			},
+		}
+		ragBytes, _ := json.MarshalIndent(ragDef, "", "  ")
+		exampleRAGDefinition = string(ragBytes)
 
-	modDef := map[string]interface{}{
-		"name":    "content-moderation",
-		"version": "1.0.0",
-		"steps": []map[string]interface{}{
-			{"id": "classify", "name": "Classify Content", "type": "inference", "handler": "openai.chat"},
-			{"id": "review", "name": "Human Review", "type": "human_approval", "handler": "human.review", "dependencies": []string{"classify"}},
-		},
-	}
-	modBytes, _ := json.MarshalIndent(modDef, "", "  ")
-	exampleModerationDefinition = string(modBytes)
+		modDef := map[string]interface{}{
+			"name":    "content-moderation",
+			"version": "1.0.0",
+			"steps": []map[string]interface{}{
+				{"id": "classify", "name": "Classify Content", "type": "inference", "handler": "openai.chat"},
+				{"id": "review", "name": "Human Review", "type": "human_approval", "handler": "human.review", "dependencies": []string{"classify"}},
+			},
+		}
+		modBytes, _ := json.MarshalIndent(modDef, "", "  ")
+		exampleModerationDefinition = string(modBytes)
+	})
 }
