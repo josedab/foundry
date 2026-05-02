@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"fmt"
+	"os"
 	"testing"
 )
 
@@ -162,6 +164,135 @@ steps:
 `,
 			desc: "expected error for invalid step type",
 		},
+		{
+			name: "negative cost_budget",
+			yaml: `
+name: test
+cost_budget: -1.0
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+`,
+			desc: "expected error for negative cost_budget",
+		},
+		{
+			name: "no steps",
+			yaml: `
+name: test
+steps: []
+`,
+			desc: "expected error for empty steps",
+		},
+		{
+			name: "empty step id",
+			yaml: `
+name: test
+steps:
+  - name: Step 1
+    type: io
+    handler: test
+`,
+			desc: "expected error for empty step id",
+		},
+		{
+			name: "missing handler",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+`,
+			desc: "expected error for missing handler",
+		},
+		{
+			name: "invalid step timeout",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    timeout: "not-a-duration"
+`,
+			desc: "expected error for invalid timeout string",
+		},
+		{
+			name: "invalid retry initial_interval",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    retry_policy:
+      max_attempts: 3
+      initial_interval: "bad"
+      max_interval: "1s"
+      backoff_factor: 2.0
+`,
+			desc: "expected error for invalid initial_interval",
+		},
+		{
+			name: "invalid retry max_interval",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    retry_policy:
+      max_attempts: 3
+      initial_interval: "1s"
+      max_interval: "bad"
+      backoff_factor: 2.0
+`,
+			desc: "expected error for invalid max_interval",
+		},
+		{
+			name: "cycle detection",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    dependencies:
+      - step2
+  - id: step2
+    name: Step 2
+    type: io
+    handler: test
+    dependencies:
+      - step1
+`,
+			desc: "expected error for dependency cycle",
+		},
+		{
+			name: "sub_workflow on non-workflow type",
+			yaml: `
+name: test
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    sub_workflow:
+      workflow_ref: other-wf
+`,
+			desc: "expected error for sub_workflow with non-workflow type",
+		},
+		{
+			name: "invalid YAML syntax",
+			yaml: `{{{invalid yaml`,
+			desc: "expected error for invalid YAML",
+		},
 	}
 
 	for _, tt := range tests {
@@ -171,5 +302,161 @@ steps:
 				t.Fatal(tt.desc)
 			}
 		})
+	}
+}
+
+func TestParseFile_NonexistentFile(t *testing.T) {
+	_, err := ParseFile("/nonexistent/path/to/file.yaml")
+	if err == nil {
+		t.Fatal("expected error for nonexistent file")
+	}
+}
+
+func TestParseFile_Valid(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/workflow.yaml"
+	if err := os.WriteFile(path, []byte(validYAML), 0644); err != nil {
+		t.Fatal(err)
+	}
+	wf, err := ParseFile(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.Name != "code-review" {
+		t.Errorf("expected code-review, got %s", wf.Name)
+	}
+}
+
+func TestParse_Guardrails(t *testing.T) {
+	yaml := `
+name: guardrails-test
+version: "1.0"
+steps:
+  - id: step1
+    name: Step 1
+    type: inference
+    handler: test
+    guardrails:
+      pre:
+        - type: pii_detection
+          severity: warn
+      post:
+        - type: content_filter
+          severity: block
+          config:
+            blocklist: ["bad"]
+`
+	wf, err := Parse([]byte(yaml))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.Steps[0].Guardrails == nil {
+		t.Fatal("expected guardrails")
+	}
+	if len(wf.Steps[0].Guardrails.Pre) != 1 {
+		t.Errorf("expected 1 pre hook, got %d", len(wf.Steps[0].Guardrails.Pre))
+	}
+	if len(wf.Steps[0].Guardrails.Post) != 1 {
+		t.Errorf("expected 1 post hook, got %d", len(wf.Steps[0].Guardrails.Post))
+	}
+}
+
+func TestParse_SubWorkflow(t *testing.T) {
+	yaml := `
+name: sub-workflow-test
+version: "1.0"
+steps:
+  - id: step1
+    name: Step 1
+    type: workflow
+    handler: sub.workflow
+    sub_workflow:
+      workflow_ref: child-wf
+      version: "2.0"
+      input_map:
+        a: b
+      output_map:
+        c: d
+`
+	wf, err := Parse([]byte(yaml))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.Steps[0].SubWorkflow == nil {
+		t.Fatal("expected sub_workflow config")
+	}
+	if wf.Steps[0].SubWorkflow.WorkflowRef != "child-wf" {
+		t.Errorf("expected child-wf, got %s", wf.Steps[0].SubWorkflow.WorkflowRef)
+	}
+}
+
+func TestParse_Routing(t *testing.T) {
+	yaml := `
+name: routing-test
+version: "1.0"
+routing:
+  policy: cost_optimized
+  budget_thresholds: [0.8, 0.5]
+  preferred_models: ["gpt-4o"]
+  fallback_chain: ["gpt-3.5"]
+  max_cost_per_step: 0.10
+  quality_threshold: 0.9
+steps:
+  - id: step1
+    name: Step 1
+    type: inference
+    handler: test
+`
+	wf, err := Parse([]byte(yaml))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.Routing == nil {
+		t.Fatal("expected routing config")
+	}
+	if wf.Routing.Policy != "cost_optimized" {
+		t.Errorf("expected cost_optimized, got %s", wf.Routing.Policy)
+	}
+}
+
+func TestParse_RetryPolicyMaxAttemptsCapped(t *testing.T) {
+	yaml := `
+name: retry-cap-test
+version: "1.0"
+steps:
+  - id: step1
+    name: Step 1
+    type: io
+    handler: test
+    retry_policy:
+      max_attempts: 999
+      initial_interval: "1s"
+      max_interval: "10s"
+      backoff_factor: 2.0
+`
+	wf, err := Parse([]byte(yaml))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.Steps[0].RetryPolicy.MaxAttempts != 100 {
+		t.Errorf("expected capped at 100, got %d", wf.Steps[0].RetryPolicy.MaxAttempts)
+	}
+}
+
+func TestParse_AllStepTypes(t *testing.T) {
+	types := []string{"inference", "io", "cpu", "human_approval", "agent_loop", "workflow", "eval", "memory", "ensemble"}
+	for _, st := range types {
+		yaml := fmt.Sprintf(`
+name: type-test
+steps:
+  - id: step1
+    name: Step 1
+    type: %s
+    handler: test
+`, st)
+		_, err := Parse([]byte(yaml))
+		if err != nil {
+			t.Errorf("unexpected error for type %s: %v", st, err)
+		}
 	}
 }
