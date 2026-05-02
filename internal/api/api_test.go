@@ -414,3 +414,174 @@ func TestCancelExecution(t *testing.T) {
 		t.Fatalf("expected cancelled status, got %s", got.Status)
 	}
 }
+
+func TestDeleteWorkflow_Success(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	// Create workflow
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	createReq.Header.Set("Content-Type", "application/json")
+	cw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(cw, createReq)
+
+	var created model.Workflow
+	json.NewDecoder(cw.Body).Decode(&created)
+
+	// Delete
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/workflows/"+created.ID, nil)
+	dw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(dw, delReq)
+
+	if dw.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", dw.Code, dw.Body.String())
+	}
+
+	// Verify deleted
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/"+created.ID, nil)
+	gw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(gw, getReq)
+	if gw.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after delete, got %d", gw.Code)
+	}
+}
+
+func TestDeleteWorkflow_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/workflows/00000000-0000-0000-0000-000000000000", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for nonexistent workflow, got %d", w.Code)
+	}
+}
+
+func createAndRunWorkflow(t *testing.T, srv *RESTServer) (model.Workflow, model.Execution) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	createReq.Header.Set("Content-Type", "application/json")
+	cw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(cw, createReq)
+
+	var wf model.Workflow
+	json.NewDecoder(cw.Body).Decode(&wf)
+
+	runReq := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/"+wf.ID+"/run", nil)
+	rw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(rw, runReq)
+
+	var exec model.Execution
+	json.NewDecoder(rw.Body).Decode(&exec)
+	return wf, exec
+}
+
+func TestSuspendExecution_Success(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	// Suspend
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/suspend", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Verify
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/executions/"+exec.ID, nil)
+	gw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(gw, getReq)
+
+	var got model.Execution
+	json.NewDecoder(gw.Body).Decode(&got)
+	if got.Status != model.ExecutionSuspended {
+		t.Fatalf("expected suspended, got %s", got.Status)
+	}
+}
+
+func TestSuspendExecution_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/00000000-0000-0000-0000-000000000000/suspend", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
+	}
+}
+
+func TestResumeExecution_Success(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	// Suspend first
+	suspReq := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/suspend", nil)
+	sw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(sw, suspReq)
+
+	// Resume
+	resReq := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/resume", nil)
+	rw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(rw, resReq)
+
+	if rw.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rw.Code, rw.Body.String())
+	}
+
+	// Verify resumed to running
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/executions/"+exec.ID, nil)
+	gw := httptest.NewRecorder()
+	srv.Router().ServeHTTP(gw, getReq)
+
+	var got model.Execution
+	json.NewDecoder(gw.Body).Decode(&got)
+	if got.Status != model.ExecutionRunning {
+		t.Fatalf("expected running after resume, got %s", got.Status)
+	}
+}
+
+func TestResumeExecution_NotSuspended(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	// Try to resume a running execution (invalid transition)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/resume", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	// Should fail because running→running is not a valid transition
+	if w.Code == http.StatusOK {
+		t.Fatal("expected error when resuming a non-suspended execution")
+	}
+}
+
+func TestResumeExecution_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/00000000-0000-0000-0000-000000000000/resume", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
+	}
+}
+
+func TestCreateWorkflow_InvalidYAML(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	body, _ := json.Marshal(map[string]string{"definition": "not: valid: yaml: [["})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for invalid YAML, got %d: %s", w.Code, w.Body.String())
+	}
+}
