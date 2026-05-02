@@ -1,41 +1,51 @@
-# Website
+# Foundry Documentation Website
 
-This website is built using [Docusaurus](https://docusaurus.io/), a modern static website generator.
+This directory contains the source for the [Foundry documentation site](https://foundry-ai.dev), built with [Docusaurus](https://docusaurus.io/).
 
-## Installation
+## Prerequisites
+
+- Node.js 18+
+- npm
+
+## Development
 
 ```bash
-yarn
+# Install dependencies
+npm install
+
+# Start local dev server (with hot-reload)
+npm start
 ```
 
-## Local Development
-
-```bash
-yarn start
-```
-
-This command starts a local development server and opens up a browser window. Most changes are reflected live without having to restart the server.
+The dev server runs at `http://localhost:3000` by default. Most changes are reflected live without restarting.
 
 ## Build
 
 ```bash
-yarn build
+npm run build
 ```
 
-This command generates static content into the `build` directory and can be served using any static contents hosting service.
+This generates static output in the `build/` directory that can be deployed to any static hosting provider.
 
-## Deployment
+## Project Structure
 
-Using SSH:
-
-```bash
-USE_SSH=true yarn deploy
+```
+website/
+├── docs/           # Markdown documentation pages
+├── blog/           # Blog posts
+├── src/            # Custom React components and CSS
+├── static/         # Static assets (images, favicon)
+├── docusaurus.config.ts  # Site configuration
+└── sidebars.ts     # Sidebar navigation structure
 ```
 
-Not using SSH:
+## Adding Documentation
 
-```bash
-GIT_USER=<Your GitHub username> yarn deploy
-```
+1. Create a `.md` or `.mdx` file under `docs/`.
+2. Add frontmatter with at least `sidebar_position` to control ordering.
+3. The sidebar updates automatically based on the file structure.
 
-If you are using GitHub pages for hosting, this command is a convenient way to build the website and push to the `gh-pages` branch.
+## Learn More
+
+- [Docusaurus Documentation](https://docusaurus.io/docs)
+- [Foundry Contributing Guide](../CONTRIBUTING.md)
