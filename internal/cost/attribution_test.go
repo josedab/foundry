@@ -7,6 +7,7 @@ import (
 )
 
 func TestAttributionRecordAndReport(t *testing.T) {
+	t.Parallel()
 	a := NewAttribution()
 
 	now := time.Now().UTC()
@@ -52,6 +53,7 @@ func TestAttributionRecordAndReport(t *testing.T) {
 }
 
 func TestAttributionTimeRange(t *testing.T) {
+	t.Parallel()
 	a := NewAttribution()
 
 	past := time.Now().UTC().Add(-48 * time.Hour)
@@ -68,6 +70,7 @@ func TestAttributionTimeRange(t *testing.T) {
 }
 
 func TestTeamAndProjectCost(t *testing.T) {
+	t.Parallel()
 	a := NewAttribution()
 	now := time.Now().UTC()
 
@@ -90,6 +93,7 @@ func TestTeamAndProjectCost(t *testing.T) {
 }
 
 func TestAttributionValidation(t *testing.T) {
+	t.Parallel()
 	a := NewAttribution()
 
 	if err := a.Record(CostRecord{CostUSD: 1.0}); err == nil {
@@ -101,6 +105,7 @@ func TestAttributionValidation(t *testing.T) {
 }
 
 func TestNamespaceCost(t *testing.T) {
+	t.Parallel()
 	a := NewAttribution()
 	now := time.Now().UTC()
 

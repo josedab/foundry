@@ -9,6 +9,7 @@ import (
 )
 
 func TestTracker_RecordAndTotal(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	tracker.RecordCost("exec-1", "step-a", 0.05)
@@ -27,6 +28,7 @@ func TestTracker_RecordAndTotal(t *testing.T) {
 }
 
 func TestTracker_BudgetEnforcement(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	tracker.SetBudget("exec-1", 0.10)
@@ -52,6 +54,7 @@ func TestTracker_BudgetEnforcement(t *testing.T) {
 }
 
 func TestTracker_RemainingBudget(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	tracker.SetBudget("exec-1", 1.00)
@@ -67,6 +70,7 @@ func TestTracker_RemainingBudget(t *testing.T) {
 }
 
 func TestTracker_NoBudgetSet(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	_, err := tracker.RemainingBudget("unknown")
@@ -76,6 +80,7 @@ func TestTracker_NoBudgetSet(t *testing.T) {
 }
 
 func TestTracker_CostBreakdown(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	tracker.RecordCost("exec-1", "step-a", 0.10)
@@ -91,6 +96,7 @@ func TestTracker_CostBreakdown(t *testing.T) {
 }
 
 func TestTracker_Reset(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	tracker.SetBudget("exec-1", 1.00)
@@ -104,6 +110,7 @@ func TestTracker_Reset(t *testing.T) {
 }
 
 func TestTracker_RejectNegativeCost(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	if err := tracker.RecordCost("exec-1", "step-a", -1.0); err == nil {
@@ -116,6 +123,7 @@ func TestTracker_RejectNegativeCost(t *testing.T) {
 }
 
 func TestTracker_RejectNonPositiveBudget(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 
 	if err := tracker.SetBudget("exec-1", 0); err == nil {
@@ -127,6 +135,7 @@ func TestTracker_RejectNonPositiveBudget(t *testing.T) {
 }
 
 func TestTracker_ConcurrentRecordCost(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 	execID := "exec-concurrent"
 
@@ -149,6 +158,7 @@ func TestTracker_ConcurrentRecordCost(t *testing.T) {
 }
 
 func TestTracker_ConcurrentSetBudget_IsBudgetExceeded(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 	execID := "exec-budget-race"
 
@@ -273,6 +283,7 @@ func TestTracker_Touch_UpdatesLastAccess(t *testing.T) {
 }
 
 func TestTracker_StepCost_UnknownExecution(t *testing.T) {
+	t.Parallel()
 	tracker := NewTracker()
 	cost := tracker.StepCost("nonexistent", "step")
 	if cost != 0 {
