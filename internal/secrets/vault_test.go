@@ -3,6 +3,7 @@ package secrets
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,5 +142,128 @@ func TestAuditLog(t *testing.T) {
 	}
 	if log[0].Action != "set" || log[1].Action != "get" {
 		t.Fatalf("unexpected audit actions: %s, %s", log[0].Action, log[1].Action)
+	}
+}
+
+func TestGetSecretBase64_Success(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	v.SetSecret(ctx, "ns", "key", "hello-world", "", time.Time{})
+
+	b64, err := v.GetSecretBase64(ctx, "ns", "key")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := "aGVsbG8td29ybGQ=" // base64("hello-world")
+	if b64 != expected {
+		t.Errorf("expected %s, got %s", expected, b64)
+	}
+}
+
+func TestGetSecretBase64_NotFound(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	_, err := v.GetSecretBase64(ctx, "ns", "nonexistent")
+	if err == nil {
+		t.Fatal("expected error for nonexistent secret")
+	}
+}
+
+func TestGetSecret_ExpiredTTL(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	// Set with short TTL
+	expires := time.Now().Add(-1 * time.Millisecond)
+	v.SetSecret(ctx, "ns", "ttl-key", "secret-val", "", expires)
+
+	_, err := v.GetSecret(ctx, "ns", "ttl-key")
+	if err == nil {
+		t.Fatal("expected error for expired secret")
+	}
+	if !strings.Contains(err.Error(), "expired") {
+		t.Errorf("expected expired error, got: %v", err)
+	}
+}
+
+func TestRotateSecret_PreservesMetadata(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	meta1, _ := v.SetSecret(ctx, "ns", "rotate-key", "original", "API key", time.Time{})
+	originalID := meta1.ID
+
+	meta2, err := v.RotateSecret(ctx, "ns", "rotate-key", "rotated-value")
+	if err != nil {
+		t.Fatalf("rotate: %v", err)
+	}
+
+	// Same secret ID, version incremented
+	if meta2.ID != originalID {
+		t.Errorf("expected same ID after rotation, got %s", meta2.ID)
+	}
+	if meta2.Version != 2 {
+		t.Errorf("expected version 2, got %d", meta2.Version)
+	}
+
+	val, _ := v.GetSecret(ctx, "ns", "rotate-key")
+	if val != "rotated-value" {
+		t.Errorf("expected rotated-value, got %s", val)
+	}
+}
+
+func TestListSecrets_MixedExpiredValid(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	v.SetSecret(ctx, "ns", "valid", "val1", "", time.Time{})
+	v.SetSecret(ctx, "ns", "expired", "val2", "", time.Now().Add(-time.Hour))
+	v.SetSecret(ctx, "ns", "also-valid", "val3", "", time.Now().Add(time.Hour))
+
+	list := v.ListSecrets(ctx, "ns")
+	if len(list) != 3 {
+		t.Errorf("expected 3 secrets in list (including expired), got %d", len(list))
+	}
+
+	// But getting the expired one should fail
+	_, err := v.GetSecret(ctx, "ns", "expired")
+	if err == nil {
+		t.Error("expected error getting expired secret")
+	}
+}
+
+func TestGetSecret_NotFound(t *testing.T) {
+	v := newTestVault(t)
+	_, err := v.GetSecret(context.Background(), "ns", "nonexistent")
+	if err == nil {
+		t.Fatal("expected error for nonexistent secret")
+	}
+}
+
+func TestDeleteSecret_NotFound(t *testing.T) {
+	v := newTestVault(t)
+	err := v.DeleteSecret(context.Background(), "ns", "nonexistent")
+	if err == nil {
+		t.Fatal("expected error for nonexistent secret")
+	}
+}
+
+func TestGetSecret_ValidExpiration(t *testing.T) {
+	v := newTestVault(t)
+	ctx := context.Background()
+
+	// Set with future expiration — should succeed
+	expires := time.Now().Add(time.Hour)
+	v.SetSecret(ctx, "ns", "future-key", "val", "", expires)
+
+	val, err := v.GetSecret(ctx, "ns", "future-key")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if val != "val" {
+		t.Errorf("expected val, got %s", val)
 	}
 }
