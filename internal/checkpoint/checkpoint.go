@@ -181,7 +181,12 @@ func (m *Manager) Cleanup(ctx context.Context, executionID string) error {
 					var ref map[string]string
 					if err := json.Unmarshal(output, &ref); err == nil {
 						if blobKey, ok := ref["_blob_ref"]; ok {
-							_ = m.blobStore.Delete(ctx, blobKey)
+							if delErr := m.blobStore.Delete(ctx, blobKey); delErr != nil {
+								m.logger.Error("failed to delete blob during checkpoint cleanup",
+									slog.String("blob_key", blobKey),
+									slog.String("execution_id", executionID),
+									slog.String("error", delErr.Error()))
+							}
 						}
 					}
 				}
