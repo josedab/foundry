@@ -369,7 +369,8 @@ func (p *OpenAIProvider) Call(ctx context.Context, req *Request) (*Response, err
 
 	if httpResp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 1024))
-		return nil, fmt.Errorf("OpenAI API error (status %d): %s", httpResp.StatusCode, string(respBody))
+		slog.Error("OpenAI API error", slog.Int("status", httpResp.StatusCode), slog.String("body", string(respBody)))
+		return nil, fmt.Errorf("OpenAI API error (status %d)", httpResp.StatusCode)
 	}
 
 	var oaiResp openAIResponse
@@ -502,7 +503,8 @@ func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, 
 
 	if httpResp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 1024))
-		return nil, fmt.Errorf("Anthropic API error (status %d): %s", httpResp.StatusCode, string(respBody))
+		slog.Error("Anthropic API error", slog.Int("status", httpResp.StatusCode), slog.String("body", string(respBody)))
+		return nil, fmt.Errorf("Anthropic API error (status %d)", httpResp.StatusCode)
 	}
 
 	var antResp anthropicResponse
@@ -644,7 +646,8 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 
 	if httpResp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 1024))
-		return nil, fmt.Errorf("Google API error (status %d): %s", httpResp.StatusCode, string(respBody))
+		slog.Error("Google API error", slog.Int("status", httpResp.StatusCode), slog.String("body", string(respBody)))
+		return nil, fmt.Errorf("Google API error (status %d)", httpResp.StatusCode)
 	}
 
 	var gResp googleResponse
@@ -762,7 +765,8 @@ func (p *OllamaProvider) Call(ctx context.Context, req *Request) (*Response, err
 
 	if httpResp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 1024))
-		return nil, fmt.Errorf("Ollama API error (status %d): %s", httpResp.StatusCode, string(respBody))
+		slog.Error("Ollama API error", slog.Int("status", httpResp.StatusCode), slog.String("body", string(respBody)))
+		return nil, fmt.Errorf("Ollama API error (status %d)", httpResp.StatusCode)
 	}
 
 	var ollamaResp ollamaResponse
