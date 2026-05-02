@@ -15,6 +15,7 @@ func makeWorkflow(steps []model.Step) *model.Workflow {
 }
 
 func TestBuildSimpleGraph(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
@@ -37,6 +38,7 @@ func TestBuildSimpleGraph(t *testing.T) {
 }
 
 func TestBuildFromWorkflow_Errors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		steps []model.Step
@@ -59,6 +61,7 @@ func TestBuildFromWorkflow_Errors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			wf := makeWorkflow(tt.steps)
 			_, err := BuildFromWorkflow(wf)
 			if err == nil {
@@ -69,6 +72,7 @@ func TestBuildFromWorkflow_Errors(t *testing.T) {
 }
 
 func TestReadySteps(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
@@ -100,6 +104,7 @@ func TestReadySteps(t *testing.T) {
 }
 
 func TestTopologicalOrder(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
@@ -135,6 +140,7 @@ func TestTopologicalOrder(t *testing.T) {
 }
 
 func TestIsComplete(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO},
@@ -161,6 +167,7 @@ func TestIsComplete(t *testing.T) {
 }
 
 func TestSkippedDependencySatisfies(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeCPU},
 		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
@@ -180,6 +187,7 @@ func TestSkippedDependencySatisfies(t *testing.T) {
 }
 
 func TestSetOutputs_GetOutputs(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -204,6 +212,7 @@ func TestSetOutputs_GetOutputs(t *testing.T) {
 }
 
 func TestGetOutputs_Empty(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -219,6 +228,7 @@ func TestGetOutputs_Empty(t *testing.T) {
 }
 
 func TestGetOutputs_IsCopy(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -239,6 +249,7 @@ func TestGetOutputs_IsCopy(t *testing.T) {
 }
 
 func TestGetNode_Valid(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO},
@@ -258,6 +269,7 @@ func TestGetNode_Valid(t *testing.T) {
 }
 
 func TestGetNode_Invalid(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -273,6 +285,7 @@ func TestGetNode_Invalid(t *testing.T) {
 }
 
 func TestHasFailures_NoFailed(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO},
@@ -291,6 +304,7 @@ func TestHasFailures_NoFailed(t *testing.T) {
 }
 
 func TestHasFailures_OneFailed(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO},
@@ -309,6 +323,7 @@ func TestHasFailures_OneFailed(t *testing.T) {
 }
 
 func TestHasFailures_PendingNodes(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -324,6 +339,7 @@ func TestHasFailures_PendingNodes(t *testing.T) {
 }
 
 func TestStepOutputs_CompletedSteps(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 		{ID: "b", Type: model.StepTypeIO},
@@ -346,6 +362,7 @@ func TestStepOutputs_CompletedSteps(t *testing.T) {
 }
 
 func TestStepOutputs_NoCompletedSteps(t *testing.T) {
+	t.Parallel()
 	wf := makeWorkflow([]model.Step{
 		{ID: "a", Type: model.StepTypeInference},
 	})
@@ -361,6 +378,7 @@ func TestStepOutputs_NoCompletedSteps(t *testing.T) {
 }
 
 func TestNodeSetStatus_GetStatus(t *testing.T) {
+	t.Parallel()
 	node := &Node{
 		Step:   &model.Step{ID: "test"},
 		Status: model.StepPending,
@@ -382,6 +400,7 @@ func TestNodeSetStatus_GetStatus(t *testing.T) {
 }
 
 func TestNewGraph(t *testing.T) {
+	t.Parallel()
 	g := NewGraph()
 	if g.Nodes == nil {
 		t.Error("expected non-nil nodes map")
