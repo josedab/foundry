@@ -209,8 +209,8 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.HTTPPort != 8080 {
 		t.Errorf("expected HTTPPort 8080, got %d", cfg.HTTPPort)
 	}
-	if cfg.DevMode != true {
-		t.Error("expected DevMode true")
+	if cfg.DevMode != false {
+		t.Error("expected DevMode false")
 	}
 	if cfg.DatabaseURL != "foundry.db" {
 		t.Errorf("expected DatabaseURL 'foundry.db', got %q", cfg.DatabaseURL)
