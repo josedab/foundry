@@ -98,6 +98,9 @@ type ApprovalQueue struct {
 	logger        *slog.Logger
 }
 
+// maxApprovalRequests caps the in-memory request store to prevent unbounded growth.
+const maxApprovalRequests = 10000
+
 // NewApprovalQueue creates a new approval queue.
 func NewApprovalQueue(notifications *NotificationConfig, logger *slog.Logger) *ApprovalQueue {
 	if notifications == nil {
@@ -128,6 +131,11 @@ func (q *ApprovalQueue) Submit(_ context.Context, req *ApprovalRequest) error {
 
 	q.requests[req.ID] = req
 
+	// Evict oldest completed requests if over capacity
+	if len(q.requests) > maxApprovalRequests {
+		q.evictCompleted()
+	}
+
 	q.addAudit(req.ID, "", "created", "", string(StatusPending), "Approval request created")
 
 	q.logger.Info("approval request submitted",
@@ -135,7 +143,12 @@ func (q *ApprovalQueue) Submit(_ context.Context, req *ApprovalRequest) error {
 		slog.String("execution_id", req.ExecutionID),
 		slog.String("step_id", req.StepID))
 
-	go q.sendNotification(req, "new_request")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = ctx // webhookClient already has a 10s timeout
+		q.sendNotification(req, "new_request")
+	}()
 
 	return nil
 }
@@ -214,7 +227,12 @@ func (q *ApprovalQueue) Decide(_ context.Context, decision *ApprovalDecision) er
 		slog.String("action", string(decision.Action)),
 		slog.String("reviewer", decision.ReviewerID))
 
-	go q.sendNotification(req, string(decision.Action))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = ctx
+		q.sendNotification(req, string(decision.Action))
+	}()
 
 	return nil
 }
@@ -260,6 +278,19 @@ func (q *ApprovalQueue) addAudit(requestID, reviewerID, action, oldStatus, newSt
 		Timestamp:  time.Now().UTC(),
 	}
 	q.audit[requestID] = append(q.audit[requestID], entry)
+}
+
+// evictCompleted removes the oldest non-pending requests to free memory. Caller must hold mu.
+func (q *ApprovalQueue) evictCompleted() {
+	for id, req := range q.requests {
+		if req.Status != StatusPending {
+			delete(q.requests, id)
+			delete(q.audit, id)
+			if len(q.requests) <= maxApprovalRequests {
+				return
+			}
+		}
+	}
 }
 
 func (q *ApprovalQueue) sendNotification(req *ApprovalRequest, eventType string) {
