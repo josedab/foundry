@@ -918,3 +918,22 @@ func TestRequireJSON_WrongContentType(t *testing.T) {
 		t.Fatalf("expected 415 for wrong content type, got %d", w.Code)
 	}
 }
+
+func TestOpenAPISpec(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/docs", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	ct := w.Header().Get("Content-Type")
+	if ct != "application/yaml" {
+		t.Fatalf("expected application/yaml, got %s", ct)
+	}
+	if len(w.Body.Bytes()) == 0 {
+		t.Fatal("expected non-empty OpenAPI spec")
+	}
+}
