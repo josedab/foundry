@@ -628,12 +628,13 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 		return nil, fmt.Errorf("marshaling request: %w", err)
 	}
 
-	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", p.baseURL, req.Model, p.apiKey)
+	url := fmt.Sprintf("%s/models/%s:generateContent", p.baseURL, req.Model)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(bodyBytes)))
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("X-Goog-Api-Key", p.apiKey)
 
 	httpResp, err := p.client.Do(httpReq)
 	if err != nil {
