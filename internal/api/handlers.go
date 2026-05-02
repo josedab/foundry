@@ -65,7 +65,7 @@ return h.store.ListWorkflows(ctx, limit, offset)
 func (h *Handlers) GetWorkflow(ctx context.Context, id string) (*model.Workflow, error) {
 wf, err := h.store.GetWorkflow(ctx, id)
 if err != nil {
-return nil, fmt.Errorf("workflow %s not found", id)
+return nil, fmt.Errorf("workflow %s not found: %w", id, err)
 }
 return wf, nil
 }
@@ -82,7 +82,7 @@ func (h *Handlers) DeleteWorkflow(ctx context.Context, id string) error {
 func (h *Handlers) RunWorkflow(ctx context.Context, workflowID string, input []byte) (*model.Execution, error) {
 wf, err := h.store.GetWorkflow(ctx, workflowID)
 if err != nil {
-return nil, fmt.Errorf("workflow %s not found", workflowID)
+return nil, fmt.Errorf("workflow %s not found: %w", workflowID, err)
 }
 
 exec := model.NewExecution(wf.ID, wf.CostBudget, input)
@@ -103,7 +103,7 @@ return exec, nil
 func (h *Handlers) GetExecution(ctx context.Context, id string) (*model.Execution, error) {
 exec, err := h.store.GetExecution(ctx, id)
 if err != nil {
-return nil, fmt.Errorf("execution %s not found", id)
+return nil, fmt.Errorf("execution %s not found: %w", id, err)
 }
 steps, err := h.store.ListStepExecutions(ctx, exec.ID)
 if err != nil {
@@ -127,7 +127,7 @@ return h.store.ListExecutions(ctx, workflowID, limit, offset)
 func (h *Handlers) CancelExecution(ctx context.Context, id string) error {
 exec, err := h.store.GetExecution(ctx, id)
 if err != nil {
-return fmt.Errorf("execution %s not found", id)
+return fmt.Errorf("execution %s not found: %w", id, err)
 }
 if err := exec.Transition(model.ExecutionCancelled); err != nil {
 return err
@@ -145,7 +145,7 @@ return nil
 func (h *Handlers) SuspendExecution(ctx context.Context, id string) error {
 exec, err := h.store.GetExecution(ctx, id)
 if err != nil {
-return fmt.Errorf("execution %s not found", id)
+return fmt.Errorf("execution %s not found: %w", id, err)
 }
 if err := exec.Transition(model.ExecutionSuspended); err != nil {
 return err
@@ -157,7 +157,7 @@ return h.store.UpdateExecution(ctx, exec)
 func (h *Handlers) ResumeExecution(ctx context.Context, id string) error {
 exec, err := h.store.GetExecution(ctx, id)
 if err != nil {
-return fmt.Errorf("execution %s not found", id)
+return fmt.Errorf("execution %s not found: %w", id, err)
 }
 if err := exec.Transition(model.ExecutionRunning); err != nil {
 return err
