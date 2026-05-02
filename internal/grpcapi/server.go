@@ -86,6 +86,7 @@ func NewServer(handlers *api.Handlers, eventBus *events.Bus, logger *slog.Logger
 		),
 		grpc.ChainStreamInterceptor(
 			s.streamLoggingInterceptor,
+			s.streamAuthInterceptor,
 		),
 	)
 
@@ -124,7 +125,8 @@ func (s *Server) GRPCServer() *grpc.Server {
 func (s *Server) CreateWorkflow(ctx context.Context, definition []byte) (*WorkflowResponse, error) {
 	wf, err := s.handlers.CreateWorkflow(ctx, definition)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "failed to create workflow: %v", err)
+		s.logger.Error("failed to create workflow", slog.String("error", err.Error()))
+		return nil, status.Errorf(codes.InvalidArgument, "failed to create workflow")
 	}
 	return &WorkflowResponse{
 		ID:          wf.ID,
@@ -139,7 +141,8 @@ func (s *Server) CreateWorkflow(ctx context.Context, definition []byte) (*Workfl
 func (s *Server) GetWorkflow(ctx context.Context, id string) (*WorkflowResponse, error) {
 	wf, err := s.handlers.GetWorkflow(ctx, id)
 	if err != nil {
-		return nil, status.Errorf(codes.NotFound, "workflow not found: %v", err)
+		s.logger.Error("workflow not found", slog.String("id", id), slog.String("error", err.Error()))
+		return nil, status.Errorf(codes.NotFound, "workflow not found")
 	}
 	return &WorkflowResponse{
 		ID:          wf.ID,
@@ -154,7 +157,8 @@ func (s *Server) GetWorkflow(ctx context.Context, id string) (*WorkflowResponse,
 func (s *Server) RunWorkflow(ctx context.Context, workflowID string, input []byte) (*ExecutionResponse, error) {
 	exec, err := s.handlers.RunWorkflow(ctx, workflowID, input)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to run workflow: %v", err)
+		s.logger.Error("failed to run workflow", slog.String("workflow_id", workflowID), slog.String("error", err.Error()))
+		return nil, status.Errorf(codes.Internal, "internal server error")
 	}
 	return &ExecutionResponse{
 		ID:         exec.ID,
@@ -169,7 +173,8 @@ func (s *Server) RunWorkflow(ctx context.Context, workflowID string, input []byt
 func (s *Server) GetExecution(ctx context.Context, id string) (*ExecutionResponse, error) {
 	exec, err := s.handlers.GetExecution(ctx, id)
 	if err != nil {
-		return nil, status.Errorf(codes.NotFound, "execution not found: %v", err)
+		s.logger.Error("execution not found", slog.String("id", id), slog.String("error", err.Error()))
+		return nil, status.Errorf(codes.NotFound, "execution not found")
 	}
 	return &ExecutionResponse{
 		ID:         exec.ID,
@@ -183,7 +188,8 @@ func (s *Server) GetExecution(ctx context.Context, id string) (*ExecutionRespons
 // CancelExecution cancels a running execution.
 func (s *Server) CancelExecution(ctx context.Context, id string) error {
 	if err := s.handlers.CancelExecution(ctx, id); err != nil {
-		return status.Errorf(codes.Internal, "failed to cancel: %v", err)
+		s.logger.Error("failed to cancel execution", slog.String("id", id), slog.String("error", err.Error()))
+		return status.Errorf(codes.Internal, "internal server error")
 	}
 	return nil
 }
@@ -191,6 +197,9 @@ func (s *Server) CancelExecution(ctx context.Context, id string) error {
 // StreamExecution sends server-streaming execution events.
 func (s *Server) StreamExecution(executionID string, sendFn func(*ExecutionEvent) error) error {
 	ch := s.eventBus.Subscribe(executionID)
+	if ch == nil {
+		return status.Errorf(codes.ResourceExhausted, "too many subscribers for this execution")
+	}
 	defer s.eventBus.Unsubscribe(executionID, ch)
 
 	for event := range ch {
@@ -272,6 +281,30 @@ func (s *Server) metricsInterceptor(ctx context.Context, req interface{}, info *
 		slog.Duration("duration", duration),
 		slog.Bool("error", err != nil))
 	return resp, err
+}
+
+func (s *Server) streamAuthInterceptor(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	apiKey := os.Getenv("FOUNDRY_API_KEY")
+	if apiKey == "" {
+		return handler(srv, ss)
+	}
+
+	md, ok := metadata.FromIncomingContext(ss.Context())
+	if !ok {
+		return status.Error(codes.Unauthenticated, "missing metadata")
+	}
+
+	tokens := md.Get("authorization")
+	if len(tokens) == 0 {
+		return status.Error(codes.Unauthenticated, "missing authorization token")
+	}
+
+	token := strings.TrimPrefix(tokens[0], "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(token), []byte(apiKey)) != 1 {
+		return status.Error(codes.Unauthenticated, "invalid API key")
+	}
+
+	return handler(srv, ss)
 }
 
 func (s *Server) streamLoggingInterceptor(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
