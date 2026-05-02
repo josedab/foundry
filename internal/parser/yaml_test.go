@@ -53,6 +53,7 @@ steps:
 `
 
 func TestParse(t *testing.T) {
+	t.Parallel()
 	wf, err := Parse([]byte(validYAML))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -105,6 +106,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestParse_ErrorCases(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		yaml  string
@@ -297,6 +299,7 @@ steps:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := Parse([]byte(tt.yaml))
 			if err == nil {
 				t.Fatal(tt.desc)
@@ -306,6 +309,7 @@ steps:
 }
 
 func TestParseFile_NonexistentFile(t *testing.T) {
+	t.Parallel()
 	_, err := ParseFile("/nonexistent/path/to/file.yaml")
 	if err == nil {
 		t.Fatal("expected error for nonexistent file")
@@ -313,6 +317,7 @@ func TestParseFile_NonexistentFile(t *testing.T) {
 }
 
 func TestParseFile_Valid(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := dir + "/workflow.yaml"
 	if err := os.WriteFile(path, []byte(validYAML), 0644); err != nil {
@@ -328,6 +333,7 @@ func TestParseFile_Valid(t *testing.T) {
 }
 
 func TestParse_Guardrails(t *testing.T) {
+	t.Parallel()
 	yaml := `
 name: guardrails-test
 version: "1.0"
@@ -362,6 +368,7 @@ steps:
 }
 
 func TestParse_SubWorkflow(t *testing.T) {
+	t.Parallel()
 	yaml := `
 name: sub-workflow-test
 version: "1.0"
@@ -391,6 +398,7 @@ steps:
 }
 
 func TestParse_Routing(t *testing.T) {
+	t.Parallel()
 	yaml := `
 name: routing-test
 version: "1.0"
@@ -420,6 +428,7 @@ steps:
 }
 
 func TestParse_RetryPolicyMaxAttemptsCapped(t *testing.T) {
+	t.Parallel()
 	yaml := `
 name: retry-cap-test
 version: "1.0"
@@ -444,6 +453,7 @@ steps:
 }
 
 func TestParse_AllStepTypes(t *testing.T) {
+	t.Parallel()
 	types := []string{"inference", "io", "cpu", "human_approval", "agent_loop", "workflow", "eval", "memory", "ensemble"}
 	for _, st := range types {
 		yaml := fmt.Sprintf(`
