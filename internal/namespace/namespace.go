@@ -4,6 +4,7 @@ package namespace
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -73,17 +74,16 @@ func (q *QuotaChecker) CheckWorkflowQuota(ctx context.Context, namespaceID strin
 		return fmt.Errorf("namespace %q is disabled", ns.Name)
 	}
 
-	q.mu.RLock()
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	usage := q.usage[namespaceID]
-	var totalWorkflows int
-	if usage != nil {
-		totalWorkflows = usage.TotalWorkflows
+	if usage != nil && usage.TotalWorkflows >= ns.MaxWorkflows {
+		return fmt.Errorf("namespace %q workflow limit reached (%d/%d)", ns.Name, usage.TotalWorkflows, ns.MaxWorkflows)
 	}
-	q.mu.RUnlock()
-
-	if usage != nil && totalWorkflows >= ns.MaxWorkflows {
-		return fmt.Errorf("namespace %q workflow limit reached (%d/%d)", ns.Name, totalWorkflows, ns.MaxWorkflows)
+	if usage == nil {
+		q.usage[namespaceID] = &Usage{NamespaceID: namespaceID}
 	}
+	q.usage[namespaceID].TotalWorkflows++
 	return nil
 }
 
@@ -97,17 +97,16 @@ func (q *QuotaChecker) CheckExecutionQuota(ctx context.Context, namespaceID stri
 		return fmt.Errorf("namespace %q is disabled", ns.Name)
 	}
 
-	q.mu.RLock()
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	usage := q.usage[namespaceID]
-	var activeExecs int
-	if usage != nil {
-		activeExecs = usage.ActiveExecutions
+	if usage != nil && usage.ActiveExecutions >= ns.MaxConcurrentExecs {
+		return fmt.Errorf("namespace %q concurrent execution limit reached (%d/%d)", ns.Name, usage.ActiveExecutions, ns.MaxConcurrentExecs)
 	}
-	q.mu.RUnlock()
-
-	if usage != nil && activeExecs >= ns.MaxConcurrentExecs {
-		return fmt.Errorf("namespace %q concurrent execution limit reached (%d/%d)", ns.Name, activeExecs, ns.MaxConcurrentExecs)
+	if usage == nil {
+		q.usage[namespaceID] = &Usage{NamespaceID: namespaceID}
 	}
+	q.usage[namespaceID].ActiveExecutions++
 	return nil
 }
 
@@ -118,18 +117,21 @@ func (q *QuotaChecker) CheckCostQuota(ctx context.Context, namespaceID string, a
 		return fmt.Errorf("namespace not found: %w", err)
 	}
 
-	q.mu.RLock()
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	usage := q.usage[namespaceID]
 	var totalCost float64
 	if usage != nil {
 		totalCost = usage.TotalCost
 	}
-	q.mu.RUnlock()
-
 	if usage != nil && (totalCost+additionalCost) > ns.MaxCostBudget {
 		return fmt.Errorf("namespace %q cost budget exceeded (%.2f + %.2f > %.2f)",
 			ns.Name, totalCost, additionalCost, ns.MaxCostBudget)
 	}
+	if usage == nil {
+		q.usage[namespaceID] = &Usage{NamespaceID: namespaceID}
+	}
+	q.usage[namespaceID].TotalCost += additionalCost
 	return nil
 }
 
@@ -140,17 +142,16 @@ func (q *QuotaChecker) CheckRateLimit(ctx context.Context, namespaceID string) e
 		return fmt.Errorf("namespace not found: %w", err)
 	}
 
-	q.mu.RLock()
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	usage := q.usage[namespaceID]
-	var reqThisMin int
-	if usage != nil {
-		reqThisMin = usage.RequestsThisMin
+	if usage != nil && usage.RequestsThisMin >= ns.RateLimitRPM {
+		return fmt.Errorf("namespace %q rate limit exceeded (%d/%d RPM)", ns.Name, usage.RequestsThisMin, ns.RateLimitRPM)
 	}
-	q.mu.RUnlock()
-
-	if usage != nil && reqThisMin >= ns.RateLimitRPM {
-		return fmt.Errorf("namespace %q rate limit exceeded (%d/%d RPM)", ns.Name, reqThisMin, ns.RateLimitRPM)
+	if usage == nil {
+		q.usage[namespaceID] = &Usage{NamespaceID: namespaceID}
 	}
+	q.usage[namespaceID].RequestsThisMin++
 	return nil
 }
 
@@ -359,7 +360,7 @@ func (s *InMemoryNamespaceStore) GetByAPIKey(_ context.Context, apiKey string) (
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, ns := range s.namespaces {
-		if ns.APIKey == apiKey {
+		if subtle.ConstantTimeCompare([]byte(ns.APIKey), []byte(apiKey)) == 1 {
 			return ns, nil
 		}
 	}

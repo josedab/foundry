@@ -88,22 +88,22 @@ func TestQuotaChecker(t *testing.T) {
 	checker := NewQuotaChecker(store, logger)
 	ctx := context.Background()
 
-	// Workflow quota
+	// Workflow quota (CheckWorkflowQuota atomically checks and increments)
 	if err := checker.CheckWorkflowQuota(ctx, "ns-1"); err != nil {
 		t.Errorf("unexpected workflow quota error: %v", err)
 	}
-	checker.RecordWorkflowCreated("ns-1")
+	// First check incremented to 1, add 2 more to reach limit of 3
 	checker.RecordWorkflowCreated("ns-1")
 	checker.RecordWorkflowCreated("ns-1")
 	if err := checker.CheckWorkflowQuota(ctx, "ns-1"); err == nil {
 		t.Error("expected workflow quota exceeded error")
 	}
 
-	// Execution quota
+	// Execution quota (CheckExecutionQuota atomically checks and increments)
 	if err := checker.CheckExecutionQuota(ctx, "ns-1"); err != nil {
 		t.Errorf("unexpected execution quota error: %v", err)
 	}
-	checker.RecordExecutionStarted("ns-1")
+	// First check incremented to 1, add 1 more to reach limit of 2
 	checker.RecordExecutionStarted("ns-1")
 	if err := checker.CheckExecutionQuota(ctx, "ns-1"); err == nil {
 		t.Error("expected execution quota exceeded error")
@@ -113,16 +113,17 @@ func TestQuotaChecker(t *testing.T) {
 		t.Error("expected execution quota available after completion")
 	}
 
-	// Cost quota
+	// Cost quota (CheckCostQuota atomically checks and increments)
 	if err := checker.CheckCostQuota(ctx, "ns-1", 0.5); err != nil {
 		t.Errorf("unexpected cost quota error: %v", err)
 	}
-	checker.RecordCost("ns-1", 0.8)
+	// First check added 0.5, add 0.3 more, then check with 0.5 should exceed 1.0
+	checker.RecordCost("ns-1", 0.3)
 	if err := checker.CheckCostQuota(ctx, "ns-1", 0.5); err == nil {
 		t.Error("expected cost quota exceeded error")
 	}
 
-	// Rate limit
+	// Rate limit (CheckRateLimit atomically checks and increments)
 	for i := 0; i < 5; i++ {
 		checker.RecordRequest("ns-1")
 	}
