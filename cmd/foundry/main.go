@@ -11,10 +11,13 @@ import (
 "syscall"
 "time"
 
+"github.com/foundry-ai/foundry/internal/agentloop"
 "github.com/foundry-ai/foundry/internal/api"
 "github.com/foundry-ai/foundry/internal/config"
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
+"github.com/foundry-ai/foundry/internal/events"
+"github.com/foundry-ai/foundry/internal/llm"
 "github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/observability"
 "github.com/foundry-ai/foundry/internal/store"
@@ -94,6 +97,16 @@ tracker.StartEviction(ctx)
 scheduler := engine.NewScheduler(db, tracker, logger)
 executor := engine.NewExecutor(db, tracker, logger)
 
+// LLM provider registry
+llmRegistry := llm.NewRegistry(logger)
+llm.RegisterAllHandlers(llmRegistry, func(name string, h func(context.Context, model.Step, []byte) ([]byte, float64, error)) {
+	executor.RegisterHandler(name, h)
+})
+
+// Agent loop handler
+agentHandler := agentloop.NewHandler(llmRegistry, logger)
+executor.RegisterHandler("agent.loop", agentHandler.Execute)
+
 // Worker pools
 poolSizes := map[string]int{
 "inference":      cfg.InferenceWorkers,
@@ -125,6 +138,9 @@ go func() {
 
 // Handlers
 handlers := api.NewHandlers(db, scheduler, executor, tracker, pools, logger)
+
+// Event bus for SSE streaming
+eventBus := events.NewBus(256)
 
 // Execution tick loop
 tickCtx, tickCancel := context.WithCancel(ctx)
@@ -195,7 +211,7 @@ go func() {
 logger.Info("execution tick loop started")
 
 // REST server
-restServer := api.NewRESTServer(handlers, logger)
+restServer := api.NewRESTServer(handlers, eventBus, logger)
 httpServer := &http.Server{
 Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),
 Handler:           restServer.Router(),
