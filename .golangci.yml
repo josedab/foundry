@@ -20,3 +20,7 @@ linters-settings:
 issues:
   exclude-dirs:
     - bin
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - errcheck
