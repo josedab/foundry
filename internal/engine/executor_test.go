@@ -297,3 +297,202 @@ func TestSanitizeErrorMessage(t *testing.T) {
 		t.Error("expected truncated message to end with ...")
 	}
 }
+
+func TestSuspendStep_Success(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	se := model.NewStepExecution("exec-1", "s1")
+	se.TransitionStep(model.StepReady)
+	se.TransitionStep(model.StepRunning)
+	ms.stepExecs[se.ID] = se
+
+	if err := executor.SuspendStep(context.Background(), se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if se.Status != model.StepSuspended {
+		t.Errorf("expected suspended, got %s", se.Status)
+	}
+	got := ms.stepExecs[se.ID]
+	if got.Status != model.StepSuspended {
+		t.Errorf("store not updated: expected suspended, got %s", got.Status)
+	}
+}
+
+func TestSuspendStep_NonRunningStep(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	se := model.NewStepExecution("exec-1", "s1")
+	// Status is pending — cannot suspend
+	ms.stepExecs[se.ID] = se
+
+	err := executor.SuspendStep(context.Background(), se)
+	if err == nil {
+		t.Fatal("expected error suspending non-running step")
+	}
+	if se.Status != model.StepPending {
+		t.Errorf("status should remain pending, got %s", se.Status)
+	}
+}
+
+func TestResumeStep_Success(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	se := model.NewStepExecution("exec-1", "s1")
+	se.TransitionStep(model.StepReady)
+	se.TransitionStep(model.StepRunning)
+	se.TransitionStep(model.StepSuspended)
+	se.ResetOptimisticLock()
+	ms.stepExecs[se.ID] = se
+
+	if err := executor.ResumeStep(context.Background(), se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if se.Status != model.StepRunning {
+		t.Errorf("expected running, got %s", se.Status)
+	}
+	got := ms.stepExecs[se.ID]
+	if got.Status != model.StepRunning {
+		t.Errorf("store not updated: expected running, got %s", got.Status)
+	}
+}
+
+func TestResumeStep_NonSuspendedStep(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	se := model.NewStepExecution("exec-1", "s1")
+	// Status is pending — cannot resume to running
+	ms.stepExecs[se.ID] = se
+
+	err := executor.ResumeStep(context.Background(), se)
+	if err == nil {
+		t.Fatal("expected error resuming non-suspended step")
+	}
+	if se.Status != model.StepPending {
+		t.Errorf("status should remain pending, got %s", se.Status)
+	}
+}
+
+func TestExecute_TransitionStepFails(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{}`), 0, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "handler", Type: model.StepTypeIO}
+	// Create step already in completed state — TransitionStep to ready will fail
+	se := model.NewStepExecution(exec.ID, step.ID)
+	se.TransitionStep(model.StepReady)
+	se.TransitionStep(model.StepRunning)
+	se.TransitionStep(model.StepCompleted)
+	se.ResetOptimisticLock()
+
+	err := executor.Execute(context.Background(), exec, step, se)
+	if err == nil {
+		t.Fatal("expected error when TransitionStep fails")
+	}
+}
+
+func TestExecute_BudgetCheckError(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{}`), 0, nil
+	})
+
+	// Set budget but don't set it in tracker — IsBudgetExceeded returns error for unknown exec
+	exec := &model.Execution{
+		ID:         "exec-unknown-budget",
+		WorkflowID: "wf-1",
+		Status:     model.ExecutionRunning,
+		CostBudget: 1.0,
+	}
+	step := model.Step{ID: "s1", Handler: "handler", Type: model.StepTypeInference}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	err := executor.Execute(context.Background(), exec, step, se)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Budget check error → fail-safe → exceeded → suspended
+	if se.Status != model.StepSuspended {
+		t.Errorf("expected suspended (budget check fail-safe), got %s", se.Status)
+	}
+}
+
+func TestExecute_ContextCancellationDuringRetry(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("fail-handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return nil, 0, errors.New("always fails")
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{
+		ID:      "s1",
+		Handler: "fail-handler",
+		Type:    model.StepTypeIO,
+		RetryPolicy: &model.RetryPolicy{
+			MaxAttempts:     5,
+			InitialInterval: 500 * time.Millisecond,
+			MaxInterval:     2 * time.Second,
+			BackoffFactor:   2.0,
+		},
+	}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- executor.Execute(ctx, exec, step, se)
+	}()
+
+	// Cancel during retry backoff
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if se.Status != model.StepFailed {
+			t.Errorf("expected failed after cancellation, got %s", se.Status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Execute did not exit after context cancellation")
+	}
+}
+
+func TestSuspendStep_StoreUpdateError(t *testing.T) {
+	ms := newMockStore()
+	ms.updateErr = errors.New("store error")
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	se := model.NewStepExecution("exec-1", "s1")
+	se.TransitionStep(model.StepReady)
+	se.TransitionStep(model.StepRunning)
+	se.ResetOptimisticLock()
+	ms.stepExecs[se.ID] = se
+
+	err := executor.SuspendStep(context.Background(), se)
+	if err == nil {
+		t.Fatal("expected store error")
+	}
+}
