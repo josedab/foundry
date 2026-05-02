@@ -10,6 +10,7 @@ import (
 )
 
 func TestBLEU(t *testing.T) {
+	t.Parallel()
 	score, detail, err := computeBLEU("the cat sat on the mat", "the cat is on the mat")
 	if err != nil {
 		t.Fatal(err)
@@ -20,6 +21,7 @@ func TestBLEU(t *testing.T) {
 }
 
 func TestBLEUEmptyReference(t *testing.T) {
+	t.Parallel()
 	_, _, err := computeBLEU("output", "")
 	if err == nil {
 		t.Error("expected error for empty reference")
@@ -27,6 +29,7 @@ func TestBLEUEmptyReference(t *testing.T) {
 }
 
 func TestROUGE(t *testing.T) {
+	t.Parallel()
 	score, detail, err := computeROUGE("the cat sat on the mat", "the cat is on the mat")
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +40,7 @@ func TestROUGE(t *testing.T) {
 }
 
 func TestExactMatch(t *testing.T) {
+	t.Parallel()
 	score, _, _ := computeExactMatch("hello world", "hello world")
 	if score != 1.0 {
 		t.Error("exact match should score 1.0")
@@ -48,6 +52,7 @@ func TestExactMatch(t *testing.T) {
 }
 
 func TestContains(t *testing.T) {
+	t.Parallel()
 	config := map[string]interface{}{
 		"keywords": []interface{}{"paris", "france"},
 	}
@@ -66,6 +71,7 @@ func TestContains(t *testing.T) {
 }
 
 func TestJSONValid(t *testing.T) {
+	t.Parallel()
 	score, _, _ := computeJSONValid(`{"key": "value"}`)
 	if score != 1.0 {
 		t.Error("valid JSON should score 1.0")
@@ -77,6 +83,7 @@ func TestJSONValid(t *testing.T) {
 }
 
 func TestLengthRange(t *testing.T) {
+	t.Parallel()
 	config := map[string]interface{}{
 		"min": float64(5),
 		"max": float64(100),
@@ -92,6 +99,7 @@ func TestLengthRange(t *testing.T) {
 }
 
 func TestEvaluate(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -117,6 +125,7 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestEvaluateFailsThreshold(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -135,6 +144,7 @@ func TestEvaluateFailsThreshold(t *testing.T) {
 }
 
 func TestParseConfig(t *testing.T) {
+	t.Parallel()
 	config := map[string]interface{}{
 		"quality_threshold": 0.8,
 		"fail_action":       "block",
@@ -166,6 +176,7 @@ func TestParseConfig(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		config  EvalConfig
@@ -221,6 +232,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestEvalDashboard(t *testing.T) {
+	t.Parallel()
 	dash := NewEvalDashboard(100)
 
 	result := &EvalResult{
@@ -250,6 +262,7 @@ func TestEvalDashboard(t *testing.T) {
 }
 
 func TestEvaluateMetric_Dispatch(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	ctx := context.Background()
 
@@ -280,6 +293,7 @@ func TestEvaluateMetric_Dispatch(t *testing.T) {
 }
 
 func TestComputeSemanticSimilarity_WithMockLLM(t *testing.T) {
+	t.Parallel()
 	registry := llm.NewRegistry(slog.Default())
 	registry.Register(&evalMockProvider{
 		content: `{"score": 0.85, "reasoning": "similar texts"}`,
@@ -303,6 +317,7 @@ func TestComputeSemanticSimilarity_WithMockLLM(t *testing.T) {
 }
 
 func TestComputeSemanticSimilarity_NoReference(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	_, _, err := evaluator.computeSemanticSimilarity(
 		context.Background(),
@@ -315,6 +330,7 @@ func TestComputeSemanticSimilarity_NoReference(t *testing.T) {
 }
 
 func TestComputeSemanticSimilarity_InvalidJSON(t *testing.T) {
+	t.Parallel()
 	registry := llm.NewRegistry(slog.Default())
 	registry.Register(&evalMockProvider{content: "not json"})
 	evaluator := NewEvaluator(registry, slog.Default())
@@ -330,6 +346,7 @@ func TestComputeSemanticSimilarity_InvalidJSON(t *testing.T) {
 }
 
 func TestComputeLLMJudge_WithMockLLM(t *testing.T) {
+	t.Parallel()
 	registry := llm.NewRegistry(slog.Default())
 	registry.Register(&evalMockProvider{
 		content: `{"score": 0.9, "reasoning": "good output"}`,
@@ -353,6 +370,7 @@ func TestComputeLLMJudge_WithMockLLM(t *testing.T) {
 }
 
 func TestComputeLLMJudge_InvalidScore(t *testing.T) {
+	t.Parallel()
 	registry := llm.NewRegistry(slog.Default())
 	registry.Register(&evalMockProvider{content: "not valid json"})
 	evaluator := NewEvaluator(registry, slog.Default())
@@ -368,6 +386,7 @@ func TestComputeLLMJudge_InvalidScore(t *testing.T) {
 }
 
 func TestClampScore(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input    float64
 		expected float64
@@ -387,6 +406,7 @@ func TestClampScore(t *testing.T) {
 }
 
 func TestEvaluate_WeightedMultiMetric(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -410,6 +430,7 @@ func TestEvaluate_WeightedMultiMetric(t *testing.T) {
 }
 
 func TestEvaluate_ThresholdBoundary(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -425,6 +446,7 @@ func TestEvaluate_ThresholdBoundary(t *testing.T) {
 }
 
 func TestEvaluate_EmptyMetrics(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{Metrics: []MetricConfig{}}
 
@@ -435,6 +457,7 @@ func TestEvaluate_EmptyMetrics(t *testing.T) {
 }
 
 func TestEvaluate_DefaultThreshold(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -450,6 +473,7 @@ func TestEvaluate_DefaultThreshold(t *testing.T) {
 }
 
 func TestEvaluate_MetricWithThreshold(t *testing.T) {
+	t.Parallel()
 	evaluator := NewEvaluator(nil, slog.Default())
 	config := &EvalConfig{
 		Metrics: []MetricConfig{
@@ -465,6 +489,7 @@ func TestEvaluate_MetricWithThreshold(t *testing.T) {
 }
 
 func TestEvalDashboard_MaxSize(t *testing.T) {
+	t.Parallel()
 	dash := NewEvalDashboard(3)
 
 	for i := 0; i < 5; i++ {
@@ -479,6 +504,7 @@ func TestEvalDashboard_MaxSize(t *testing.T) {
 }
 
 func TestEvalDashboard_AverageScore_NoRecords(t *testing.T) {
+	t.Parallel()
 	dash := NewEvalDashboard(100)
 	avg := dash.AverageScore("nonexistent")
 	if avg != 0 {
