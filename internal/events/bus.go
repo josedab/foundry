@@ -37,11 +37,16 @@ type Event struct {
 
 // Bus is an in-memory pub/sub event bus with per-execution channels.
 type Bus struct {
-	mu          sync.RWMutex
-	subscribers map[string][]chan Event // executionID → list of subscriber channels
-	globalSubs  []chan Event            // subscribers to all events
-	bufferSize  int
+	mu             sync.RWMutex
+	subscribers    map[string][]chan Event // executionID → list of subscriber channels
+	globalSubs     []chan Event            // subscribers to all events
+	closedChans    map[chan Event]struct{} // tracks already-closed channels
+	bufferSize     int
+	maxSubscribers int // max subscribers per execution ID
 }
+
+// DefaultMaxSubscribers is the default maximum number of subscribers per execution ID.
+const DefaultMaxSubscribers = 100
 
 // NewBus creates a new event bus.
 func NewBus(bufferSize int) *Bus {
@@ -49,8 +54,10 @@ func NewBus(bufferSize int) *Bus {
 		bufferSize = 256
 	}
 	return &Bus{
-		subscribers: make(map[string][]chan Event),
-		bufferSize:  bufferSize,
+		subscribers:    make(map[string][]chan Event),
+		closedChans:    make(map[chan Event]struct{}),
+		bufferSize:     bufferSize,
+		maxSubscribers: DefaultMaxSubscribers,
 	}
 }
 
@@ -85,9 +92,13 @@ func (b *Bus) Publish(event Event) {
 
 // Subscribe returns a channel that receives events for the given execution.
 // Call Unsubscribe when done to clean up.
+// Returns nil if the maximum subscriber limit has been reached.
 func (b *Bus) Subscribe(executionID string) chan Event {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if len(b.subscribers[executionID]) >= b.maxSubscribers {
+		return nil
+	}
 	ch := make(chan Event, b.bufferSize)
 	b.subscribers[executionID] = append(b.subscribers[executionID], ch)
 	return ch
@@ -102,6 +113,16 @@ func (b *Bus) SubscribeAll() chan Event {
 	return ch
 }
 
+// safeClose closes a channel only if it hasn't been closed already.
+// Must be called while holding b.mu.
+func (b *Bus) safeClose(ch chan Event) {
+	if _, closed := b.closedChans[ch]; closed {
+		return
+	}
+	close(ch)
+	b.closedChans[ch] = struct{}{}
+}
+
 // Unsubscribe removes a channel from the subscriber list.
 func (b *Bus) Unsubscribe(executionID string, ch chan Event) {
 	b.mu.Lock()
@@ -110,7 +131,7 @@ func (b *Bus) Unsubscribe(executionID string, ch chan Event) {
 	for i, sub := range subs {
 		if sub == ch {
 			b.subscribers[executionID] = append(subs[:i], subs[i+1:]...)
-			close(ch)
+			b.safeClose(ch)
 			return
 		}
 	}
@@ -123,7 +144,7 @@ func (b *Bus) UnsubscribeAll(ch chan Event) {
 	for i, sub := range b.globalSubs {
 		if sub == ch {
 			b.globalSubs = append(b.globalSubs[:i], b.globalSubs[i+1:]...)
-			close(ch)
+			b.safeClose(ch)
 			return
 		}
 	}
@@ -135,7 +156,7 @@ func (b *Bus) Cleanup(executionID string) {
 	defer b.mu.Unlock()
 	if subs, ok := b.subscribers[executionID]; ok {
 		for _, ch := range subs {
-			close(ch)
+			b.safeClose(ch)
 		}
 		delete(b.subscribers, executionID)
 	}
