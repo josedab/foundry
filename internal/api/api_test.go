@@ -80,12 +80,12 @@ func TestHealth(t *testing.T) {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
 
-	var resp map[string]string
+	var resp map[string]interface{}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatal(err)
 	}
 	if resp["status"] != "ok" {
-		t.Fatalf("expected status ok, got %s", resp["status"])
+		t.Fatalf("expected status ok, got %v", resp["status"])
 	}
 }
 
@@ -621,17 +621,20 @@ func TestRerunExecution(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	_, exec := createAndRunWorkflow(t, srv)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/rerun?from_step=step1", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/rerun", nil)
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 
-	if w.Code != http.StatusNotImplemented {
-		t.Fatalf("expected 501, got %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	var resp map[string]string
-	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["error"] != "rerun is not yet implemented" {
-		t.Errorf("expected 'rerun is not yet implemented', got %s", resp["error"])
+	var newExec map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&newExec)
+	if newExec["workflow_id"] != exec.WorkflowID {
+		t.Errorf("expected workflow_id %s, got %v", exec.WorkflowID, newExec["workflow_id"])
+	}
+	if newExec["id"] == exec.ID {
+		t.Errorf("expected new execution ID, got same as original")
 	}
 }
 

@@ -234,7 +234,20 @@ func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
 		return
 	}
-	writeError(w, r, http.StatusNotImplemented, "rerun is not yet implemented")
+
+	exec, err := s.handlers.GetExecution(r.Context(), id)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "execution not found")
+		return
+	}
+
+	newExec, err := s.handlers.RunWorkflow(r.Context(), exec.WorkflowID, exec.Input)
+	if err != nil {
+		s.logError(r, "failed to rerun execution", slog.String("error", err.Error()), slog.String("original_id", id))
+		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusCreated, newExec)
 }
 
 func (s *RESTServer) getExecutionTimeline(w http.ResponseWriter, r *http.Request) {
