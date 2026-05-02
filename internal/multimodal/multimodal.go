@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -456,6 +455,3 @@ func DecodeBase64(b64 string) ([]byte, error) {
 func SupportedModalities() []Modality {
 	return []Modality{ModalityText, ModalityVision, ModalityAudio, ModalityImage, ModalityMultimodal}
 }
-
-// ensure http and io imports are used
-var _ = io.EOF
