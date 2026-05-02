@@ -2,8 +2,11 @@ package eval
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"testing"
+
+	"github.com/foundry-ai/foundry/internal/llm"
 )
 
 func TestBLEU(t *testing.T) {
@@ -244,4 +247,255 @@ func TestEvalDashboard(t *testing.T) {
 	if comp["v2"] != 0.7 {
 		t.Errorf("expected v2 avg 0.7, got %f", comp["v2"])
 	}
+}
+
+func TestEvaluateMetric_Dispatch(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	ctx := context.Background()
+
+	tests := []struct {
+		metric    MetricType
+		output    string
+		reference string
+		wantErr   bool
+	}{
+		{MetricExactMatch, "hello", "hello", false},
+		{MetricJSONValid, `{"a":1}`, "", false},
+		{MetricContains, "test", "", true}, // no keywords config
+		{MetricLengthRange, "hello", "", false},
+		{MetricBLEU, "the cat", "the cat", false},
+		{MetricROUGE, "the cat", "the cat", false},
+		{MetricType("unknown"), "test", "test", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.metric), func(t *testing.T) {
+			mc := MetricConfig{Type: tt.metric, Weight: 1.0}
+			_, _, err := evaluator.evaluateMetric(ctx, mc, tt.output, tt.reference)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("evaluateMetric(%s) error = %v, wantErr %v", tt.metric, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestComputeSemanticSimilarity_WithMockLLM(t *testing.T) {
+	registry := llm.NewRegistry(slog.Default())
+	registry.Register(&evalMockProvider{
+		content: `{"score": 0.85, "reasoning": "similar texts"}`,
+	})
+	evaluator := NewEvaluator(registry, slog.Default())
+
+	score, detail, err := evaluator.computeSemanticSimilarity(
+		context.Background(),
+		MetricConfig{Config: map[string]interface{}{"model": "mock/mock-model"}},
+		"hello world", "hello earth",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if score != 0.85 {
+		t.Errorf("expected 0.85, got %f", score)
+	}
+	if detail != "similar texts" {
+		t.Errorf("expected 'similar texts', got %s", detail)
+	}
+}
+
+func TestComputeSemanticSimilarity_NoReference(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	_, _, err := evaluator.computeSemanticSimilarity(
+		context.Background(),
+		MetricConfig{},
+		"hello", "",
+	)
+	if err == nil {
+		t.Fatal("expected error for no reference")
+	}
+}
+
+func TestComputeSemanticSimilarity_InvalidJSON(t *testing.T) {
+	registry := llm.NewRegistry(slog.Default())
+	registry.Register(&evalMockProvider{content: "not json"})
+	evaluator := NewEvaluator(registry, slog.Default())
+
+	_, _, err := evaluator.computeSemanticSimilarity(
+		context.Background(),
+		MetricConfig{Config: map[string]interface{}{"model": "mock/mock-model"}},
+		"hello", "world",
+	)
+	if err == nil {
+		t.Fatal("expected error for invalid JSON response")
+	}
+}
+
+func TestComputeLLMJudge_WithMockLLM(t *testing.T) {
+	registry := llm.NewRegistry(slog.Default())
+	registry.Register(&evalMockProvider{
+		content: `{"score": 0.9, "reasoning": "good output"}`,
+	})
+	evaluator := NewEvaluator(registry, slog.Default())
+
+	score, detail, err := evaluator.computeLLMJudge(
+		context.Background(),
+		MetricConfig{Config: map[string]interface{}{"model": "mock/mock-model"}},
+		"test output", "expected",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if score != 0.9 {
+		t.Errorf("expected 0.9, got %f", score)
+	}
+	if detail != "good output" {
+		t.Errorf("expected 'good output', got %s", detail)
+	}
+}
+
+func TestComputeLLMJudge_InvalidScore(t *testing.T) {
+	registry := llm.NewRegistry(slog.Default())
+	registry.Register(&evalMockProvider{content: "not valid json"})
+	evaluator := NewEvaluator(registry, slog.Default())
+
+	_, _, err := evaluator.computeLLMJudge(
+		context.Background(),
+		MetricConfig{Config: map[string]interface{}{"model": "mock/mock-model"}},
+		"output", "",
+	)
+	if err == nil {
+		t.Fatal("expected error for invalid JSON score")
+	}
+}
+
+func TestClampScore(t *testing.T) {
+	tests := []struct {
+		input    float64
+		expected float64
+	}{
+		{-0.5, 0},
+		{0.0, 0},
+		{0.5, 0.5},
+		{1.0, 1.0},
+		{1.5, 1.0},
+	}
+	for _, tt := range tests {
+		got := clampScore(tt.input)
+		if got != tt.expected {
+			t.Errorf("clampScore(%f) = %f, want %f", tt.input, got, tt.expected)
+		}
+	}
+}
+
+func TestEvaluate_WeightedMultiMetric(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	config := &EvalConfig{
+		Metrics: []MetricConfig{
+			{Type: MetricExactMatch, Weight: 2.0}, // 0.0 * 2.0 = 0
+			{Type: MetricJSONValid, Weight: 1.0},  // 1.0 * 1.0 = 1
+		},
+		QualityThreshold: 0.5,
+	}
+
+	result, err := evaluator.Evaluate(context.Background(), config, `{"key":"val"}`, "different reference")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Expected: (0.0 * 2.0 + 1.0 * 1.0) / (2.0 + 1.0) = 1/3 ≈ 0.333
+	if result.OverallScore < 0.3 || result.OverallScore > 0.4 {
+		t.Errorf("expected ~0.333, got %f", result.OverallScore)
+	}
+	if result.Passed {
+		t.Error("expected not passed with threshold 0.5")
+	}
+}
+
+func TestEvaluate_ThresholdBoundary(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	config := &EvalConfig{
+		Metrics: []MetricConfig{
+			{Type: MetricExactMatch, Weight: 1.0},
+		},
+		QualityThreshold: 1.0,
+	}
+
+	result, _ := evaluator.Evaluate(context.Background(), config, "hello", "hello")
+	if !result.Passed {
+		t.Error("expected pass when score exactly at threshold")
+	}
+}
+
+func TestEvaluate_EmptyMetrics(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	config := &EvalConfig{Metrics: []MetricConfig{}}
+
+	_, err := evaluator.Evaluate(context.Background(), config, "test", "test")
+	if err == nil {
+		t.Fatal("expected error for empty metrics list")
+	}
+}
+
+func TestEvaluate_DefaultThreshold(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	config := &EvalConfig{
+		Metrics: []MetricConfig{
+			{Type: MetricExactMatch, Weight: 1.0},
+		},
+		// QualityThreshold not set → should default to 0.5
+	}
+
+	result, _ := evaluator.Evaluate(context.Background(), config, "hello", "hello")
+	if result.Threshold != 0.5 {
+		t.Errorf("expected default threshold 0.5, got %f", result.Threshold)
+	}
+}
+
+func TestEvaluate_MetricWithThreshold(t *testing.T) {
+	evaluator := NewEvaluator(nil, slog.Default())
+	config := &EvalConfig{
+		Metrics: []MetricConfig{
+			{Type: MetricExactMatch, Weight: 1.0, Threshold: 0.5},
+		},
+		QualityThreshold: 0.0, // low overall threshold
+	}
+
+	result, _ := evaluator.Evaluate(context.Background(), config, "hello", "world")
+	if result.MetricResults[0].Passed {
+		t.Error("expected metric to fail individual threshold")
+	}
+}
+
+func TestEvalDashboard_MaxSize(t *testing.T) {
+	dash := NewEvalDashboard(3)
+
+	for i := 0; i < 5; i++ {
+		dash.Record("wf-1", "v1", fmt.Sprintf("exec-%d", i), "step-1",
+			&EvalResult{OverallScore: float64(i) * 0.1})
+	}
+
+	history := dash.GetHistory("wf-1")
+	if len(history) != 3 {
+		t.Fatalf("expected 3 records (max size), got %d", len(history))
+	}
+}
+
+func TestEvalDashboard_AverageScore_NoRecords(t *testing.T) {
+	dash := NewEvalDashboard(100)
+	avg := dash.AverageScore("nonexistent")
+	if avg != 0 {
+		t.Errorf("expected 0 for no records, got %f", avg)
+	}
+}
+
+// evalMockProvider implements llm.LLMProvider for eval tests.
+type evalMockProvider struct {
+	content string
+}
+
+func (m *evalMockProvider) Name() llm.Provider   { return "mock" }
+func (m *evalMockProvider) Models() []string      { return []string{"mock-model"} }
+func (m *evalMockProvider) Call(ctx context.Context, req *llm.Request) (*llm.Response, error) {
+	return &llm.Response{Content: m.content, Provider: "mock", Model: req.Model}, nil
+}
+func (m *evalMockProvider) CallStream(ctx context.Context, req *llm.Request, onChunk func(llm.StreamChunk)) (*llm.Response, error) {
+	return m.Call(ctx, req)
 }
