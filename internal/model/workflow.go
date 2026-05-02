@@ -17,6 +17,9 @@ const (
 	StepTypeHumanApproval StepType = "human_approval"
 	StepTypeAgentLoop     StepType = "agent_loop"
 	StepTypeWorkflow      StepType = "workflow"
+	StepTypeEval          StepType = "eval"
+	StepTypeMemory        StepType = "memory"
+	StepTypeEnsemble      StepType = "ensemble"
 )
 
 // CostModel defines the cost parameters for a step.

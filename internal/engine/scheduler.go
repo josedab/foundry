@@ -75,6 +75,12 @@ func LatencyClass(t model.StepType) string {
 		return "inference"
 	case model.StepTypeWorkflow:
 		return "io"
+	case model.StepTypeEval:
+		return "cpu"
+	case model.StepTypeMemory:
+		return "io"
+	case model.StepTypeEnsemble:
+		return "inference"
 	default:
 		return "default"
 	}
