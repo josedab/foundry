@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"time"
 )
 
 func TestNamespaceManager(t *testing.T) {
@@ -177,5 +178,119 @@ func TestGetUsage(t *testing.T) {
 	}
 	if usage.TotalCost != 0.5 {
 		t.Errorf("expected cost 0.5, got %f", usage.TotalCost)
+	}
+}
+
+func TestCheckWorkflowQuota_NoUsageRecord(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	ns := &Namespace{
+		ID: "ns-new", Name: "new-tenant", Enabled: true,
+		MaxWorkflows: 10, MaxConcurrentExecs: 5,
+	}
+	store.Create(context.Background(), ns)
+
+	checker := NewQuotaChecker(store, logger)
+	// No usage recorded yet — should pass
+	if err := checker.CheckWorkflowQuota(context.Background(), "ns-new"); err != nil {
+		t.Errorf("expected nil when no usage, got: %v", err)
+	}
+}
+
+func TestCheckExecutionQuota_NilUsage(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	ns := &Namespace{
+		ID: "ns-nil", Name: "nil-tenant", Enabled: true,
+		MaxConcurrentExecs: 5, MaxWorkflows: 10,
+	}
+	store.Create(context.Background(), ns)
+
+	checker := NewQuotaChecker(store, logger)
+	if err := checker.CheckExecutionQuota(context.Background(), "ns-nil"); err != nil {
+		t.Errorf("expected nil when usage is nil, got: %v", err)
+	}
+}
+
+func TestRecordExecutionCompleted_NilUsage(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	checker := NewQuotaChecker(store, logger)
+
+	// Should not panic when no usage exists
+	checker.RecordExecutionCompleted("nonexistent")
+
+	usage := checker.GetUsage("nonexistent")
+	if usage.ActiveExecutions != 0 {
+		t.Errorf("expected 0 active executions, got %d", usage.ActiveExecutions)
+	}
+}
+
+func TestStartRateLimitReset_ContextCancellation(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	checker := NewQuotaChecker(store, logger)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	checker.StartRateLimitReset(ctx)
+	cancel()
+	// Goroutine should exit — no panic, no leak
+	// Allow goroutine to complete
+	time.Sleep(10 * time.Millisecond)
+}
+
+func TestGetNamespace_NonExistent(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	mgr := NewManager(store, logger)
+
+	_, err := mgr.Get(context.Background(), "nonexistent")
+	if err == nil {
+		t.Fatal("expected error for nonexistent namespace")
+	}
+}
+
+func TestConcurrentQuotaOperations(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	ns := &Namespace{
+		ID: "ns-race", Name: "race-tenant", Enabled: true,
+		MaxConcurrentExecs: 1000, MaxWorkflows: 1000, MaxCostBudget: 1000,
+		RateLimitRPM: 1000,
+	}
+	store.Create(context.Background(), ns)
+
+	checker := NewQuotaChecker(store, logger)
+	ctx := context.Background()
+
+	done := make(chan struct{})
+	for i := 0; i < 50; i++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			checker.RecordExecutionStarted("ns-race")
+			checker.CheckExecutionQuota(ctx, "ns-race")
+			checker.RecordCost("ns-race", 0.01)
+			checker.RecordRequest("ns-race")
+			checker.RecordExecutionCompleted("ns-race")
+		}()
+	}
+	for i := 0; i < 50; i++ {
+		<-done
+	}
+
+	usage := checker.GetUsage("ns-race")
+	if usage.TotalCost < 0.49 {
+		t.Errorf("expected ~0.50 cost, got %f", usage.TotalCost)
+	}
+}
+
+func TestCreateNamespace_EmptyName(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryNamespaceStore()
+	mgr := NewManager(store, logger)
+
+	_, err := mgr.Create(context.Background(), "")
+	if err == nil {
+		t.Fatal("expected error for empty name")
 	}
 }
