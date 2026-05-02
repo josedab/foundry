@@ -64,6 +64,9 @@ type Engine struct {
 	logger     *slog.Logger
 }
 
+// maxViolationEntries caps the in-memory violation log to prevent unbounded growth.
+const maxViolationEntries = 10000
+
 // NewEngine creates a guardrail engine with built-in guardrails registered.
 func NewEngine(logger *slog.Logger) *Engine {
 	e := &Engine{
@@ -138,6 +141,9 @@ func (e *Engine) RunHooks(ctx context.Context, hooks []HookConfig, data []byte, 
 
 				e.mu.Lock()
 				e.violations = append(e.violations, v)
+				if len(e.violations) > maxViolationEntries {
+					e.violations = e.violations[len(e.violations)-maxViolationEntries:]
+				}
 				e.mu.Unlock()
 
 				e.logger.Warn("guardrail violation",
@@ -289,6 +295,9 @@ type RegexGuardrail struct{}
 
 func (r *RegexGuardrail) Name() string { return "regex" }
 
+// maxRegexPatternLength limits user-supplied regex complexity to mitigate ReDoS.
+const maxRegexPatternLength = 512
+
 func (r *RegexGuardrail) Check(_ context.Context, data []byte, config map[string]interface{}) (*CheckResult, error) {
 	text := string(data)
 	var messages []string
@@ -297,6 +306,10 @@ func (r *RegexGuardrail) Check(_ context.Context, data []byte, config map[string
 	for _, p := range patterns {
 		patternStr, ok := p.(string)
 		if !ok {
+			continue
+		}
+		if len(patternStr) > maxRegexPatternLength {
+			messages = append(messages, fmt.Sprintf("regex pattern too long (%d chars, max %d)", len(patternStr), maxRegexPatternLength))
 			continue
 		}
 		re, err := regexp.Compile(patternStr)
