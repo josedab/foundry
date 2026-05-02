@@ -211,7 +211,11 @@ func (ch *CommunityHub) updateRating(ctx context.Context, templateID string) {
 		return
 	}
 	t.Rating = math.Round(avg*10) / 10
-	_ = ch.registry.store.Update(ctx, t)
+	if err := ch.registry.store.Update(ctx, t); err != nil {
+		ch.registry.logger.Warn("failed to update template rating",
+			slog.String("template_id", templateID),
+			slog.String("error", err.Error()))
+	}
 }
 
 // FullTextSearch performs full-text search across template names, descriptions, and tags.

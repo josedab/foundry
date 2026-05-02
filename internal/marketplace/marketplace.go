@@ -165,7 +165,11 @@ func (r *Registry) Deploy(ctx context.Context, templateID, outputPath string) er
 	}
 
 	// Increment download counter
-	_ = r.store.IncrementDownloads(ctx, templateID)
+	if err := r.store.IncrementDownloads(ctx, templateID); err != nil {
+		r.logger.Warn("failed to increment download counter",
+			slog.String("template_id", templateID),
+			slog.String("error", err.Error()))
+	}
 
 	r.logger.Info("template deployed",
 		slog.String("template", t.Name),
