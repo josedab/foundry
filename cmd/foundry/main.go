@@ -61,6 +61,9 @@ corsOrigins := os.Getenv("FOUNDRY_CORS_ORIGINS")
 logger.Info("security config",
 slog.Bool("auth_enabled", apiKey != ""),
 slog.Bool("cors_configured", corsOrigins != ""))
+if apiKey == "" {
+logger.Warn("API key authentication is DISABLED — all endpoints are publicly accessible. Set FOUNDRY_API_KEY to enable auth.")
+}
 
 // OpenTelemetry
 otelShutdown, err := telemetry.Setup("foundry", cfg.OTLPEndpoint, logger)
