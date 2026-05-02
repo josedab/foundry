@@ -155,7 +155,11 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		}
 	}
 
-	se.ErrorMessage = sanitizeErrorMessage(lastErr.Error())
+	if lastErr != nil {
+		se.ErrorMessage = sanitizeErrorMessage(lastErr.Error())
+	} else {
+		se.ErrorMessage = "step failed: unknown error"
+	}
 	if err := TransitionStep(se, model.StepFailed); err != nil {
 		e.logger.Error("failed to transition step to failed",
 			slog.String("step_id", se.StepID), slog.String("error", err.Error()))
