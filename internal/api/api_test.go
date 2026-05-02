@@ -585,3 +585,336 @@ func TestCreateWorkflow_InvalidYAML(t *testing.T) {
 		t.Fatalf("expected 500 for invalid YAML, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestListSchedules(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	var schedules []interface{}
+	if err := json.NewDecoder(w.Body).Decode(&schedules); err != nil {
+		t.Fatal(err)
+	}
+	if len(schedules) != 0 {
+		t.Errorf("expected empty schedules, got %d", len(schedules))
+	}
+}
+
+func TestGetSchedule_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules/some-id", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", w.Code)
+	}
+}
+
+func TestRerunExecution(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+exec.ID+"/rerun?from_step=step1", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]string
+	json.NewDecoder(w.Body).Decode(&resp)
+	if resp["status"] != "accepted" {
+		t.Errorf("expected accepted, got %s", resp["status"])
+	}
+}
+
+func TestRerunExecution_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/rerun", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestGetExecutionTimeline(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/"+exec.ID+"/timeline", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	var resp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&resp)
+	if resp["execution_id"] != exec.ID {
+		t.Errorf("expected execution_id %s, got %v", exec.ID, resp["execution_id"])
+	}
+}
+
+func TestGetExecutionTimeline_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/bad-id/timeline", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestGetCostBreakdown(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	_, exec := createAndRunWorkflow(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/"+exec.ID+"/cost-breakdown", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	var resp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&resp)
+	if resp["execution_id"] != exec.ID {
+		t.Errorf("expected execution_id %s, got %v", exec.ID, resp["execution_id"])
+	}
+}
+
+func TestGetCostBreakdown_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/bad-id/cost-breakdown", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestStreamEvents_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/bad-id/events", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestAPIKeyAuth_Valid(t *testing.T) {
+	expectedKey := "test-api-key"
+	handler := apiKeyAuth(expectedKey)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestAPIKeyAuth_Missing(t *testing.T) {
+	handler := apiKeyAuth("test-key")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", w.Code)
+	}
+}
+
+func TestAPIKeyAuth_Invalid(t *testing.T) {
+	handler := apiKeyAuth("correct-key")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "Bearer wrong-key")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", w.Code)
+	}
+}
+
+func TestAPIKeyAuth_NoBearerPrefix(t *testing.T) {
+	handler := apiKeyAuth("test-key")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "test-key")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for non-bearer auth, got %d", w.Code)
+	}
+}
+
+func TestParsePagination_Defaults(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	limit, offset := parsePagination(req)
+	if limit != maxPageLimit {
+		t.Errorf("expected default limit %d, got %d", maxPageLimit, limit)
+	}
+	if offset != 0 {
+		t.Errorf("expected default offset 0, got %d", offset)
+	}
+}
+
+func TestParsePagination_CustomValues(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/test?limit=25&offset=10", nil)
+	limit, offset := parsePagination(req)
+	if limit != 25 {
+		t.Errorf("expected limit 25, got %d", limit)
+	}
+	if offset != 10 {
+		t.Errorf("expected offset 10, got %d", offset)
+	}
+}
+
+func TestParsePagination_NegativeValues(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/test?limit=-5&offset=-1", nil)
+	limit, offset := parsePagination(req)
+	if limit != maxPageLimit {
+		t.Errorf("expected default limit for negative, got %d", limit)
+	}
+	if offset != 0 {
+		t.Errorf("expected default offset for negative, got %d", offset)
+	}
+}
+
+func TestParsePagination_OverMaxLimit(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/test?limit=999", nil)
+	limit, _ := parsePagination(req)
+	if limit != maxPageLimit {
+		t.Errorf("expected max limit %d for overflow, got %d", maxPageLimit, limit)
+	}
+}
+
+func TestParsePagination_InvalidStrings(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/test?limit=abc&offset=xyz", nil)
+	limit, offset := parsePagination(req)
+	if limit != maxPageLimit {
+		t.Errorf("expected default limit for invalid, got %d", limit)
+	}
+	if offset != 0 {
+		t.Errorf("expected default offset for invalid, got %d", offset)
+	}
+}
+
+func TestGetWorkflow_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/not-a-uuid", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid UUID, got %d", w.Code)
+	}
+}
+
+func TestDeleteWorkflow_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/workflows/not-a-uuid", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid UUID, got %d", w.Code)
+	}
+}
+
+func TestCancelExecution_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/cancel", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid UUID, got %d", w.Code)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	expectedHeaders := map[string]string{
+		"X-Content-Type-Options":    "nosniff",
+		"X-Frame-Options":          "DENY",
+		"Cache-Control":            "no-store",
+		"Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+		"Referrer-Policy":          "no-referrer",
+	}
+	for header, expected := range expectedHeaders {
+		got := w.Header().Get(header)
+		if got != expected {
+			t.Errorf("expected %s: %s, got %s", header, expected, got)
+		}
+	}
+}
+
+func TestRequireJSON_NoBody(t *testing.T) {
+	handler := requireJSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/test", nil)
+	req.ContentLength = 0
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for empty body, got %d", w.Code)
+	}
+}
+
+func TestRequireJSON_WrongContentType(t *testing.T) {
+	handler := requireJSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader([]byte("data")))
+	req.Header.Set("Content-Type", "text/plain")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 for wrong content type, got %d", w.Code)
+	}
+}
