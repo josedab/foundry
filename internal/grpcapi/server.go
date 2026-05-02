@@ -1,0 +1,264 @@
+// Package grpcapi provides the gRPC server implementation for Foundry,
+// mirroring the REST API with additional streaming capabilities.
+package grpcapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"time"
+
+	"github.com/foundry-ai/foundry/internal/api"
+	"github.com/foundry-ai/foundry/internal/events"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+)
+
+// WorkflowRequest represents a workflow creation request.
+type WorkflowRequest struct {
+	Definition string `json:"definition"`
+}
+
+// WorkflowResponse represents a workflow in gRPC responses.
+type WorkflowResponse struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Version     string  `json:"version"`
+	Description string  `json:"description"`
+	CostBudget  float64 `json:"cost_budget"`
+}
+
+// ExecutionRequest represents a workflow execution request.
+type ExecutionRequest struct {
+	WorkflowID string          `json:"workflow_id"`
+	Input      json.RawMessage `json:"input,omitempty"`
+}
+
+// ExecutionResponse represents an execution in gRPC responses.
+type ExecutionResponse struct {
+	ID         string  `json:"id"`
+	WorkflowID string  `json:"workflow_id"`
+	Status     string  `json:"status"`
+	TotalCost  float64 `json:"total_cost"`
+	CostBudget float64 `json:"cost_budget"`
+}
+
+// ExecutionEvent represents a streaming execution event.
+type ExecutionEvent struct {
+	Type        string          `json:"type"`
+	ExecutionID string          `json:"execution_id"`
+	StepID      string          `json:"step_id,omitempty"`
+	Data        json.RawMessage `json:"data,omitempty"`
+	CostUSD     float64         `json:"cost_usd,omitempty"`
+	Timestamp   time.Time       `json:"timestamp"`
+}
+
+// Server implements the Foundry gRPC service.
+type Server struct {
+	handlers *api.Handlers
+	eventBus *events.Bus
+	logger   *slog.Logger
+	server   *grpc.Server
+}
+
+// NewServer creates a new gRPC server with interceptors.
+func NewServer(handlers *api.Handlers, eventBus *events.Bus, logger *slog.Logger) *Server {
+	s := &Server{
+		handlers: handlers,
+		eventBus: eventBus,
+		logger:   logger,
+	}
+
+	grpcServer := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(
+			s.loggingInterceptor,
+			s.recoveryInterceptor,
+			s.authInterceptor,
+			s.metricsInterceptor,
+		),
+		grpc.ChainStreamInterceptor(
+			s.streamLoggingInterceptor,
+		),
+	)
+
+	s.server = grpcServer
+	return s
+}
+
+// Serve starts the gRPC server on the given port.
+func (s *Server) Serve(port int) error {
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return fmt.Errorf("failed to listen: %w", err)
+	}
+	s.logger.Info("gRPC server starting", slog.Int("port", port))
+	return s.server.Serve(lis)
+}
+
+// Stop gracefully stops the gRPC server.
+func (s *Server) Stop() {
+	s.server.GracefulStop()
+}
+
+// GRPCServer returns the underlying grpc.Server for registration.
+func (s *Server) GRPCServer() *grpc.Server {
+	return s.server
+}
+
+// --- Service Method Implementations (using shared Handlers) ---
+
+// CreateWorkflow creates a workflow from YAML definition.
+func (s *Server) CreateWorkflow(ctx context.Context, definition []byte) (*WorkflowResponse, error) {
+	wf, err := s.handlers.CreateWorkflow(ctx, definition)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "failed to create workflow: %v", err)
+	}
+	return &WorkflowResponse{
+		ID:          wf.ID,
+		Name:        wf.Name,
+		Version:     wf.Version,
+		Description: wf.Description,
+		CostBudget:  wf.CostBudget,
+	}, nil
+}
+
+// GetWorkflow retrieves a workflow by ID.
+func (s *Server) GetWorkflow(ctx context.Context, id string) (*WorkflowResponse, error) {
+	wf, err := s.handlers.GetWorkflow(ctx, id)
+	if err != nil {
+		return nil, status.Errorf(codes.NotFound, "workflow not found: %v", err)
+	}
+	return &WorkflowResponse{
+		ID:          wf.ID,
+		Name:        wf.Name,
+		Version:     wf.Version,
+		Description: wf.Description,
+		CostBudget:  wf.CostBudget,
+	}, nil
+}
+
+// RunWorkflow starts a workflow execution.
+func (s *Server) RunWorkflow(ctx context.Context, workflowID string, input []byte) (*ExecutionResponse, error) {
+	exec, err := s.handlers.RunWorkflow(ctx, workflowID, input)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to run workflow: %v", err)
+	}
+	return &ExecutionResponse{
+		ID:         exec.ID,
+		WorkflowID: exec.WorkflowID,
+		Status:     string(exec.Status),
+		TotalCost:  exec.TotalCost,
+		CostBudget: exec.CostBudget,
+	}, nil
+}
+
+// GetExecution retrieves an execution by ID.
+func (s *Server) GetExecution(ctx context.Context, id string) (*ExecutionResponse, error) {
+	exec, err := s.handlers.GetExecution(ctx, id)
+	if err != nil {
+		return nil, status.Errorf(codes.NotFound, "execution not found: %v", err)
+	}
+	return &ExecutionResponse{
+		ID:         exec.ID,
+		WorkflowID: exec.WorkflowID,
+		Status:     string(exec.Status),
+		TotalCost:  exec.TotalCost,
+		CostBudget: exec.CostBudget,
+	}, nil
+}
+
+// CancelExecution cancels a running execution.
+func (s *Server) CancelExecution(ctx context.Context, id string) error {
+	if err := s.handlers.CancelExecution(ctx, id); err != nil {
+		return status.Errorf(codes.Internal, "failed to cancel: %v", err)
+	}
+	return nil
+}
+
+// StreamExecution sends server-streaming execution events.
+func (s *Server) StreamExecution(executionID string, sendFn func(*ExecutionEvent) error) error {
+	ch := s.eventBus.Subscribe(executionID)
+	defer s.eventBus.Unsubscribe(executionID, ch)
+
+	for event := range ch {
+		execEvent := &ExecutionEvent{
+			Type:        string(event.Type),
+			ExecutionID: event.ExecutionID,
+			StepID:      event.StepID,
+			Data:        event.Data,
+			CostUSD:     event.CostUSD,
+			Timestamp:   event.Timestamp,
+		}
+		if err := sendFn(execEvent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Health returns service health via gRPC.
+func (s *Server) Health(ctx context.Context) (map[string]string, error) {
+	return s.handlers.Health(ctx)
+}
+
+// --- Interceptors ---
+
+func (s *Server) loggingInterceptor(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	start := time.Now()
+	resp, err := handler(ctx, req)
+	duration := time.Since(start)
+
+	s.logger.Debug("gRPC request",
+		slog.String("method", info.FullMethod),
+		slog.Duration("duration", duration),
+		slog.Bool("error", err != nil))
+
+	return resp, err
+}
+
+func (s *Server) recoveryInterceptor(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp interface{}, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error("gRPC panic recovered", slog.Any("panic", r))
+			err = status.Errorf(codes.Internal, "internal server error")
+		}
+	}()
+	return handler(ctx, req)
+}
+
+func (s *Server) authInterceptor(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return handler(ctx, req)
+	}
+
+	tokens := md.Get("authorization")
+	if len(tokens) > 0 {
+		_ = tokens[0] // API key validation would go here
+	}
+
+	return handler(ctx, req)
+}
+
+func (s *Server) metricsInterceptor(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	start := time.Now()
+	resp, err := handler(ctx, req)
+	_ = time.Since(start)
+	_ = info.FullMethod
+	// Prometheus metrics recording would go here
+	return resp, err
+}
+
+func (s *Server) streamLoggingInterceptor(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	s.logger.Debug("gRPC stream started", slog.String("method", info.FullMethod))
+	err := handler(srv, ss)
+	s.logger.Debug("gRPC stream ended",
+		slog.String("method", info.FullMethod),
+		slog.Bool("error", err != nil))
+	return err
+}
