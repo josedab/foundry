@@ -75,10 +75,14 @@ func (q *QuotaChecker) CheckWorkflowQuota(ctx context.Context, namespaceID strin
 
 	q.mu.RLock()
 	usage := q.usage[namespaceID]
+	var totalWorkflows int
+	if usage != nil {
+		totalWorkflows = usage.TotalWorkflows
+	}
 	q.mu.RUnlock()
 
-	if usage != nil && usage.TotalWorkflows >= ns.MaxWorkflows {
-		return fmt.Errorf("namespace %q workflow limit reached (%d/%d)", ns.Name, usage.TotalWorkflows, ns.MaxWorkflows)
+	if usage != nil && totalWorkflows >= ns.MaxWorkflows {
+		return fmt.Errorf("namespace %q workflow limit reached (%d/%d)", ns.Name, totalWorkflows, ns.MaxWorkflows)
 	}
 	return nil
 }
@@ -95,10 +99,14 @@ func (q *QuotaChecker) CheckExecutionQuota(ctx context.Context, namespaceID stri
 
 	q.mu.RLock()
 	usage := q.usage[namespaceID]
+	var activeExecs int
+	if usage != nil {
+		activeExecs = usage.ActiveExecutions
+	}
 	q.mu.RUnlock()
 
-	if usage != nil && usage.ActiveExecutions >= ns.MaxConcurrentExecs {
-		return fmt.Errorf("namespace %q concurrent execution limit reached (%d/%d)", ns.Name, usage.ActiveExecutions, ns.MaxConcurrentExecs)
+	if usage != nil && activeExecs >= ns.MaxConcurrentExecs {
+		return fmt.Errorf("namespace %q concurrent execution limit reached (%d/%d)", ns.Name, activeExecs, ns.MaxConcurrentExecs)
 	}
 	return nil
 }
@@ -112,11 +120,15 @@ func (q *QuotaChecker) CheckCostQuota(ctx context.Context, namespaceID string, a
 
 	q.mu.RLock()
 	usage := q.usage[namespaceID]
+	var totalCost float64
+	if usage != nil {
+		totalCost = usage.TotalCost
+	}
 	q.mu.RUnlock()
 
-	if usage != nil && (usage.TotalCost+additionalCost) > ns.MaxCostBudget {
+	if usage != nil && (totalCost+additionalCost) > ns.MaxCostBudget {
 		return fmt.Errorf("namespace %q cost budget exceeded (%.2f + %.2f > %.2f)",
-			ns.Name, usage.TotalCost, additionalCost, ns.MaxCostBudget)
+			ns.Name, totalCost, additionalCost, ns.MaxCostBudget)
 	}
 	return nil
 }
@@ -130,10 +142,14 @@ func (q *QuotaChecker) CheckRateLimit(ctx context.Context, namespaceID string) e
 
 	q.mu.RLock()
 	usage := q.usage[namespaceID]
+	var reqThisMin int
+	if usage != nil {
+		reqThisMin = usage.RequestsThisMin
+	}
 	q.mu.RUnlock()
 
-	if usage != nil && usage.RequestsThisMin >= ns.RateLimitRPM {
-		return fmt.Errorf("namespace %q rate limit exceeded (%d/%d RPM)", ns.Name, usage.RequestsThisMin, ns.RateLimitRPM)
+	if usage != nil && reqThisMin >= ns.RateLimitRPM {
+		return fmt.Errorf("namespace %q rate limit exceeded (%d/%d RPM)", ns.Name, reqThisMin, ns.RateLimitRPM)
 	}
 	return nil
 }
