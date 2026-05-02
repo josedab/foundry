@@ -10,7 +10,7 @@ import (
 
 func newTestVault(t *testing.T) *Vault {
 	t.Helper()
-	v, err := NewVault("test-master-key-1234", slog.Default())
+	v, err := NewVault("test-master-key-1234-long-enough!!", slog.Default())
 	if err != nil {
 		t.Fatalf("creating vault: %v", err)
 	}

@@ -66,11 +66,30 @@ type AuditEntry struct {
 	Actor     string    `json:"actor,omitempty"`
 }
 
+// contextKey is an unexported type for context keys in this package.
+type contextKey struct{}
+
+// actorKey is the context key for the actor identity.
+var actorKey = contextKey{}
+
+// ContextWithActor returns a new context with the given actor identity.
+func ContextWithActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, actorKey, actor)
+}
+
+// actorFromContext extracts the actor identity from the context.
+func actorFromContext(ctx context.Context) string {
+	if actor, ok := ctx.Value(actorKey).(string); ok {
+		return actor
+	}
+	return ""
+}
+
 // NewVault creates a vault encrypted with the given master key.
 // The master key is hashed to derive a 256-bit AES key.
 func NewVault(masterKey string, logger *slog.Logger) (*Vault, error) {
-	if len(masterKey) < 16 {
-		return nil, fmt.Errorf("master key must be at least 16 characters")
+	if len(masterKey) < 32 {
+		return nil, fmt.Errorf("master key must be at least 32 characters (use crypto/rand for generation)")
 	}
 
 	hash := sha256.Sum256([]byte(masterKey))
@@ -159,7 +178,7 @@ func (v *Vault) SetSecret(ctx context.Context, namespace, name, value, descripti
 		v.byKey[k] = s.ID
 	}
 
-	v.audit("set", s.ID, namespace, "")
+	v.audit("set", s.ID, namespace, actorFromContext(ctx))
 	v.logger.Info("secret stored",
 		slog.String("name", name),
 		slog.String("namespace", namespace),
@@ -189,7 +208,7 @@ func (v *Vault) GetSecret(ctx context.Context, namespace, name string) (string, 
 		return "", fmt.Errorf("decrypting secret: %w", err)
 	}
 
-	v.audit("get", s.ID, namespace, "")
+	v.audit("get", s.ID, namespace, actorFromContext(ctx))
 	return string(plaintext), nil
 }
 
@@ -215,7 +234,7 @@ func (v *Vault) DeleteSecret(ctx context.Context, namespace, name string) error 
 
 	delete(v.secrets, id)
 	delete(v.byKey, k)
-	v.audit("delete", id, namespace, "")
+	v.audit("delete", id, namespace, actorFromContext(ctx))
 	return nil
 }
 
@@ -230,7 +249,7 @@ func (v *Vault) ListSecrets(ctx context.Context, namespace string) []SecretMetad
 			result = append(result, *v.toMetadata(s))
 		}
 	}
-	v.audit("list", "", namespace, "")
+	v.audit("list", "", namespace, actorFromContext(ctx))
 	return result
 }
 
