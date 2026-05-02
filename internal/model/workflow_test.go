@@ -6,6 +6,7 @@ import (
 )
 
 func TestDefaultRetryPolicy(t *testing.T) {
+	t.Parallel()
 	rp := DefaultRetryPolicy()
 	if rp.MaxAttempts != 3 {
 		t.Errorf("expected MaxAttempts 3, got %d", rp.MaxAttempts)
@@ -22,6 +23,7 @@ func TestDefaultRetryPolicy(t *testing.T) {
 }
 
 func TestNewWorkflow(t *testing.T) {
+	t.Parallel()
 	steps := []Step{
 		{ID: "step1", Name: "Step 1", Type: StepTypeInference, Handler: "test.handler"},
 		{ID: "step2", Name: "Step 2", Type: StepTypeIO, Handler: "io.handler"},
@@ -52,6 +54,7 @@ func TestNewWorkflow(t *testing.T) {
 }
 
 func TestNewWorkflow_EmptySteps(t *testing.T) {
+	t.Parallel()
 	wf := NewWorkflow("empty", "1.0", nil)
 	if wf.ID == "" {
 		t.Fatal("expected non-empty ID")
@@ -62,6 +65,7 @@ func TestNewWorkflow_EmptySteps(t *testing.T) {
 }
 
 func TestStepByID_Found(t *testing.T) {
+	t.Parallel()
 	wf := NewWorkflow("test", "1.0", []Step{
 		{ID: "a", Name: "Alpha"},
 		{ID: "b", Name: "Beta"},
@@ -78,6 +82,7 @@ func TestStepByID_Found(t *testing.T) {
 }
 
 func TestStepByID_NotFound(t *testing.T) {
+	t.Parallel()
 	wf := NewWorkflow("test", "1.0", []Step{
 		{ID: "a"},
 	})
@@ -89,6 +94,7 @@ func TestStepByID_NotFound(t *testing.T) {
 }
 
 func TestStepByID_EmptyWorkflow(t *testing.T) {
+	t.Parallel()
 	wf := NewWorkflow("test", "1.0", nil)
 	step := wf.StepByID("any")
 	if step != nil {
@@ -97,6 +103,7 @@ func TestStepByID_EmptyWorkflow(t *testing.T) {
 }
 
 func TestStepByID_ReturnsPointer(t *testing.T) {
+	t.Parallel()
 	wf := NewWorkflow("test", "1.0", []Step{
 		{ID: "a", Name: "original"},
 	})

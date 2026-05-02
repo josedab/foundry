@@ -5,6 +5,7 @@ import (
 )
 
 func TestNewExecution(t *testing.T) {
+	t.Parallel()
 	exec := NewExecution("wf-1", 10.0, []byte(`{"key":"value"}`))
 
 	if exec.ID == "" {
@@ -40,6 +41,7 @@ func TestNewExecution(t *testing.T) {
 }
 
 func TestNewStepExecution(t *testing.T) {
+	t.Parallel()
 	se := NewStepExecution("exec-1", "step-1")
 
 	if se.ID == "" {
@@ -69,6 +71,7 @@ func TestNewStepExecution(t *testing.T) {
 }
 
 func TestExecution_Transition_ValidTransitions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		from ExecutionStatus
@@ -86,6 +89,7 @@ func TestExecution_Transition_ValidTransitions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			exec := &Execution{Status: tt.from}
 			err := exec.Transition(tt.to)
 			if err != nil {
@@ -99,6 +103,7 @@ func TestExecution_Transition_ValidTransitions(t *testing.T) {
 }
 
 func TestExecution_Transition_InvalidTransitions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		from ExecutionStatus
@@ -115,6 +120,7 @@ func TestExecution_Transition_InvalidTransitions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			exec := &Execution{Status: tt.from}
 			err := exec.Transition(tt.to)
 			if err == nil {
@@ -128,6 +134,7 @@ func TestExecution_Transition_InvalidTransitions(t *testing.T) {
 }
 
 func TestExecution_Transition_SetsStartedAt(t *testing.T) {
+	t.Parallel()
 	exec := NewExecution("wf-1", 0, nil)
 	if exec.StartedAt != nil {
 		t.Fatal("expected nil StartedAt before transition")
@@ -141,9 +148,11 @@ func TestExecution_Transition_SetsStartedAt(t *testing.T) {
 }
 
 func TestExecution_Transition_SetsCompletedAt(t *testing.T) {
+	t.Parallel()
 	terminal := []ExecutionStatus{ExecutionCompleted, ExecutionFailed, ExecutionCancelled}
 	for _, status := range terminal {
 		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
 			exec := &Execution{Status: ExecutionRunning}
 			if err := exec.Transition(status); err != nil {
 				t.Fatal(err)
@@ -156,6 +165,7 @@ func TestExecution_Transition_SetsCompletedAt(t *testing.T) {
 }
 
 func TestStepExecution_TransitionStep_ValidTransitions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		from StepStatus
@@ -177,6 +187,7 @@ func TestStepExecution_TransitionStep_ValidTransitions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			se := &StepExecution{Status: tt.from}
 			err := se.TransitionStep(tt.to)
 			if err != nil {
@@ -190,6 +201,7 @@ func TestStepExecution_TransitionStep_ValidTransitions(t *testing.T) {
 }
 
 func TestStepExecution_TransitionStep_InvalidTransitions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		from StepStatus
@@ -205,6 +217,7 @@ func TestStepExecution_TransitionStep_InvalidTransitions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			se := &StepExecution{Status: tt.from}
 			err := se.TransitionStep(tt.to)
 			if err == nil {
@@ -218,6 +231,7 @@ func TestStepExecution_TransitionStep_InvalidTransitions(t *testing.T) {
 }
 
 func TestStepExecution_TransitionStep_SetsStartedAt(t *testing.T) {
+	t.Parallel()
 	se := &StepExecution{Status: StepReady}
 	if err := se.TransitionStep(StepRunning); err != nil {
 		t.Fatal(err)
@@ -228,6 +242,7 @@ func TestStepExecution_TransitionStep_SetsStartedAt(t *testing.T) {
 }
 
 func TestStepExecution_TransitionStep_SetsCompletedAt(t *testing.T) {
+	t.Parallel()
 	terminal := []StepStatus{StepCompleted, StepFailed, StepCancelled}
 	for _, status := range terminal {
 		t.Run(string(status), func(t *testing.T) {
@@ -243,6 +258,7 @@ func TestStepExecution_TransitionStep_SetsCompletedAt(t *testing.T) {
 }
 
 func TestExecution_CanTransition(t *testing.T) {
+	t.Parallel()
 	exec := &Execution{Status: ExecutionPending}
 	if !exec.CanTransition(ExecutionRunning) {
 		t.Fatal("expected pending -> running to be valid")
@@ -253,6 +269,7 @@ func TestExecution_CanTransition(t *testing.T) {
 }
 
 func TestStepExecution_CanTransitionStep(t *testing.T) {
+	t.Parallel()
 	se := &StepExecution{Status: StepPending}
 	if !se.CanTransitionStep(StepReady) {
 		t.Fatal("expected pending -> ready to be valid")
