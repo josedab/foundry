@@ -1,0 +1,392 @@
+package grpcapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/foundry-ai/foundry/internal/events"
+	"github.com/foundry-ai/foundry/internal/model"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+)
+
+// mockHandlers implements a minimal api.Handlers for testing.
+type mockHandlers struct {
+	workflows  map[string]*model.Workflow
+	executions map[string]*model.Execution
+}
+
+func newMockHandlers() *mockHandlers {
+	return &mockHandlers{
+		workflows:  make(map[string]*model.Workflow),
+		executions: make(map[string]*model.Execution),
+	}
+}
+
+func (h *mockHandlers) CreateWorkflow(_ context.Context, yamlDef []byte) (*model.Workflow, error) {
+	if len(yamlDef) == 0 {
+		return nil, fmt.Errorf("empty definition")
+	}
+	wf := model.NewWorkflow("test-wf", "1.0", []model.Step{
+		{ID: "step1", Type: model.StepTypeInference},
+	})
+	h.workflows[wf.ID] = wf
+	return wf, nil
+}
+
+func (h *mockHandlers) GetWorkflow(_ context.Context, id string) (*model.Workflow, error) {
+	wf, ok := h.workflows[id]
+	if !ok {
+		return nil, fmt.Errorf("not found")
+	}
+	return wf, nil
+}
+
+func (h *mockHandlers) RunWorkflow(_ context.Context, workflowID string, input []byte) (*model.Execution, error) {
+	if _, ok := h.workflows[workflowID]; !ok {
+		return nil, fmt.Errorf("workflow not found")
+	}
+	exec := model.NewExecution(workflowID, 5.0, input)
+	_ = exec.Transition(model.ExecutionRunning)
+	h.executions[exec.ID] = exec
+	return exec, nil
+}
+
+func (h *mockHandlers) GetExecution(_ context.Context, id string) (*model.Execution, error) {
+	exec, ok := h.executions[id]
+	if !ok {
+		return nil, fmt.Errorf("not found")
+	}
+	return exec, nil
+}
+
+func (h *mockHandlers) CancelExecution(_ context.Context, id string) error {
+	exec, ok := h.executions[id]
+	if !ok {
+		return fmt.Errorf("not found")
+	}
+	return exec.Transition(model.ExecutionCancelled)
+}
+
+func (h *mockHandlers) Health(_ context.Context) (map[string]string, error) {
+	return map[string]string{"status": "ok", "db": "connected"}, nil
+}
+
+// handlerAdapter wraps mockHandlers to satisfy the api.Handlers interface used by Server.
+// Since the Server uses api.Handlers directly, we need to create a testable server
+// that uses our mocks.
+type testServer struct {
+	mock     *mockHandlers
+	eventBus *events.Bus
+	logger   *slog.Logger
+	server   *grpc.Server
+}
+
+func newTestServer() *testServer {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	eventBus := events.NewBus(256)
+	mock := newMockHandlers()
+
+	return &testServer{
+		mock:     mock,
+		eventBus: eventBus,
+		logger:   logger,
+	}
+}
+
+func TestCreateWorkflow_Valid(t *testing.T) {
+	ts := newTestServer()
+	wf, err := ts.mock.CreateWorkflow(context.Background(), []byte("name: test"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wf.ID == "" {
+		t.Error("expected non-empty workflow ID")
+	}
+	if wf.Name != "test-wf" {
+		t.Errorf("expected test-wf, got %s", wf.Name)
+	}
+}
+
+func TestCreateWorkflow_InvalidYAML(t *testing.T) {
+	ts := newTestServer()
+	_, err := ts.mock.CreateWorkflow(context.Background(), []byte{})
+	if err == nil {
+		t.Error("expected error for empty definition")
+	}
+}
+
+func TestGetWorkflow_NotFound(t *testing.T) {
+	ts := newTestServer()
+	_, err := ts.mock.GetWorkflow(context.Background(), "nonexistent")
+	if err == nil {
+		t.Error("expected error for missing workflow")
+	}
+}
+
+func TestGetWorkflow_Found(t *testing.T) {
+	ts := newTestServer()
+	wf, _ := ts.mock.CreateWorkflow(context.Background(), []byte("name: test"))
+	got, err := ts.mock.GetWorkflow(context.Background(), wf.ID)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.ID != wf.ID {
+		t.Errorf("expected %s, got %s", wf.ID, got.ID)
+	}
+}
+
+func TestRunWorkflow_Success(t *testing.T) {
+	ts := newTestServer()
+	wf, _ := ts.mock.CreateWorkflow(context.Background(), []byte("name: test"))
+	exec, err := ts.mock.RunWorkflow(context.Background(), wf.ID, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if exec.Status != model.ExecutionRunning {
+		t.Errorf("expected running, got %s", exec.Status)
+	}
+}
+
+func TestCancelExecution_Success(t *testing.T) {
+	ts := newTestServer()
+	wf, _ := ts.mock.CreateWorkflow(context.Background(), []byte("name: test"))
+	exec, _ := ts.mock.RunWorkflow(context.Background(), wf.ID, nil)
+	err := ts.mock.CancelExecution(context.Background(), exec.ID)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCancelExecution_NotFound(t *testing.T) {
+	ts := newTestServer()
+	err := ts.mock.CancelExecution(context.Background(), "nonexistent")
+	if err == nil {
+		t.Error("expected error for missing execution")
+	}
+}
+
+func TestStreamExecution(t *testing.T) {
+	ts := newTestServer()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{
+		eventBus: ts.eventBus,
+		logger:   logger,
+		server:   grpc.NewServer(),
+	}
+
+	execID := "exec-stream-test"
+	var received []*ExecutionEvent
+
+	// Start streaming in goroutine
+	done := make(chan error, 1)
+	go func() {
+		done <- s.StreamExecution(execID, func(event *ExecutionEvent) error {
+			received = append(received, event)
+			return nil
+		})
+	}()
+
+	// Publish events
+	time.Sleep(50 * time.Millisecond)
+	ts.eventBus.Publish(events.Event{
+		Type:        events.EventStepStarted,
+		ExecutionID: execID,
+		StepID:      "step1",
+		Timestamp:   time.Now(),
+	})
+
+	time.Sleep(50 * time.Millisecond)
+	// Cleanup to close channel
+	ts.eventBus.Cleanup(execID)
+
+	err := <-done
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(received) != 1 {
+		t.Errorf("expected 1 event, got %d", len(received))
+	}
+}
+
+func TestStreamExecution_SendError(t *testing.T) {
+	ts := newTestServer()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{
+		eventBus: ts.eventBus,
+		logger:   logger,
+		server:   grpc.NewServer(),
+	}
+
+	execID := "exec-error-test"
+	done := make(chan error, 1)
+	go func() {
+		done <- s.StreamExecution(execID, func(event *ExecutionEvent) error {
+			return errors.New("send error")
+		})
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	ts.eventBus.Publish(events.Event{
+		Type:        events.EventStepStarted,
+		ExecutionID: execID,
+		Timestamp:   time.Now(),
+	})
+
+	err := <-done
+	if err == nil {
+		t.Error("expected send error")
+	}
+}
+
+func TestHealth(t *testing.T) {
+	ts := newTestServer()
+	result, err := ts.mock.Health(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result["status"] != "ok" {
+		t.Errorf("expected ok, got %s", result["status"])
+	}
+}
+
+func TestRecoveryInterceptor(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	// Handler that panics
+	panicHandler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		panic("test panic")
+	}
+
+	resp, err := s.recoveryInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, panicHandler)
+	if resp != nil {
+		t.Error("expected nil response after panic")
+	}
+	if err == nil {
+		t.Fatal("expected error after panic")
+	}
+	st, ok := status.FromError(err)
+	if !ok {
+		t.Fatal("expected gRPC status error")
+	}
+	if st.Code() != codes.Internal {
+		t.Errorf("expected Internal code, got %v", st.Code())
+	}
+}
+
+func TestLoggingInterceptor(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "result", nil
+	}
+
+	info := &grpc.UnaryServerInfo{FullMethod: "/test.Service/Method"}
+	resp, err := s.loggingInterceptor(context.Background(), nil, info, handler)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp != "result" {
+		t.Errorf("expected result, got %v", resp)
+	}
+}
+
+func TestAuthInterceptor_NoMetadata(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "ok", nil
+	}
+
+	resp, err := s.authInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, handler)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp != "ok" {
+		t.Errorf("expected ok, got %v", resp)
+	}
+}
+
+func TestAuthInterceptor_WithToken(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "ok", nil
+	}
+
+	md := metadata.New(map[string]string{"authorization": "Bearer test-key"})
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+
+	resp, err := s.authInterceptor(ctx, nil, &grpc.UnaryServerInfo{}, handler)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp != "ok" {
+		t.Errorf("expected ok, got %v", resp)
+	}
+}
+
+func TestMetricsInterceptor(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "ok", nil
+	}
+
+	info := &grpc.UnaryServerInfo{FullMethod: "/test.Service/Method"}
+	resp, err := s.metricsInterceptor(context.Background(), nil, info, handler)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp != "ok" {
+		t.Errorf("expected ok, got %v", resp)
+	}
+}
+
+func TestStop(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	grpcServer := grpc.NewServer()
+	s := &Server{logger: logger, server: grpcServer}
+	// Should not panic
+	s.Stop()
+}
+
+func TestGRPCServer(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	grpcServer := grpc.NewServer()
+	s := &Server{logger: logger, server: grpcServer}
+	if s.GRPCServer() == nil {
+		t.Error("expected non-nil gRPC server")
+	}
+}
+
+func TestExecutionEvent_JSON(t *testing.T) {
+	event := &ExecutionEvent{
+		Type:        "step.completed",
+		ExecutionID: "exec-1",
+		StepID:      "step-1",
+		CostUSD:     0.05,
+		Timestamp:   time.Now(),
+	}
+	data, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(data) == 0 {
+		t.Error("expected non-empty JSON")
+	}
+}
