@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"testing"
@@ -114,5 +115,192 @@ func TestParseOverlapPolicy(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("ParseOverlapPolicy(%q) = %v, want %v", tt.input, got, tt.want)
 		}
+	}
+}
+
+func TestGetSchedule(t *testing.T) {
+	store := NewInMemoryScheduleStore()
+	ctx := context.Background()
+
+	// Not found
+	_, err := store.GetSchedule(ctx, "nonexistent")
+	if err == nil {
+		t.Error("expected error for missing schedule")
+	}
+
+	// Found
+	sched := &Schedule{ID: "s1", WorkflowID: "wf-1", CronExpr: "* * * * *"}
+	_ = store.CreateSchedule(ctx, sched)
+	got, err := store.GetSchedule(ctx, "s1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.WorkflowID != "wf-1" {
+		t.Errorf("expected wf-1, got %s", got.WorkflowID)
+	}
+}
+
+func TestDeleteSchedule(t *testing.T) {
+	store := NewInMemoryScheduleStore()
+	ctx := context.Background()
+
+	sched := &Schedule{ID: "s1", WorkflowID: "wf-1"}
+	_ = store.CreateSchedule(ctx, sched)
+	_ = store.DeleteSchedule(ctx, "s1")
+
+	_, err := store.GetSchedule(ctx, "s1")
+	if err == nil {
+		t.Error("expected error after deletion")
+	}
+}
+
+func TestListSchedules(t *testing.T) {
+	store := NewInMemoryScheduleStore()
+	ctx := context.Background()
+
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s1"})
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s2"})
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s3"})
+
+	list, err := store.ListSchedules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 {
+		t.Errorf("expected 3, got %d", len(list))
+	}
+}
+
+func TestListSchedules_Empty(t *testing.T) {
+	store := NewInMemoryScheduleStore()
+	list, err := store.ListSchedules(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Errorf("expected 0, got %d", len(list))
+	}
+}
+
+func TestCreateSchedule_InvalidCron(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryScheduleStore()
+	mgr := NewManager(store, func(_ context.Context, _ string) error { return nil }, logger)
+
+	_, err := mgr.CreateSchedule(context.Background(), "wf-1", "bad cron", "UTC", OverlapSkip, false)
+	if err == nil {
+		t.Error("expected error for invalid cron")
+	}
+}
+
+func TestCreateSchedule_InvalidTimezone(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryScheduleStore()
+	mgr := NewManager(store, func(_ context.Context, _ string) error { return nil }, logger)
+
+	_, err := mgr.CreateSchedule(context.Background(), "wf-1", "* * * * *", "Invalid/Zone", OverlapSkip, false)
+	if err == nil {
+		t.Error("expected error for invalid timezone")
+	}
+}
+
+func TestCreateSchedule_DefaultOverlapPolicy(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryScheduleStore()
+	mgr := NewManager(store, func(_ context.Context, _ string) error { return nil }, logger)
+
+	s, err := mgr.CreateSchedule(context.Background(), "wf-1", "0 * * * *", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.OverlapPolicy != OverlapSkip {
+		t.Errorf("expected default skip, got %s", s.OverlapPolicy)
+	}
+}
+
+func TestTick_DisabledSchedule(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := NewInMemoryScheduleStore()
+	triggered := make([]string, 0)
+	mgr := NewManager(store, func(_ context.Context, wfID string) error {
+		triggered = append(triggered, wfID)
+		return nil
+	}, logger)
+
+	past := time.Now().Add(-1 * time.Minute)
+	sched := &Schedule{
+		ID:         "s1",
+		WorkflowID: "wf-1",
+		CronExpr:   "* * * * *",
+		Timezone:   "UTC",
+		Enabled:    false,
+		NextRunAt:  &past,
+	}
+	_ = store.CreateSchedule(context.Background(), sched)
+
+	_ = mgr.Tick(context.Background())
+	if len(triggered) != 0 {
+		t.Errorf("expected no triggers for disabled schedule, got %d", len(triggered))
+	}
+}
+
+func TestTick_TriggerError(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	store := NewInMemoryScheduleStore()
+	mgr := NewManager(store, func(_ context.Context, _ string) error {
+		return fmt.Errorf("trigger failed")
+	}, logger)
+
+	past := time.Now().Add(-1 * time.Minute)
+	sched := &Schedule{
+		ID: "s1", WorkflowID: "wf-1", CronExpr: "* * * * *",
+		Timezone: "UTC", Enabled: true, NextRunAt: &past,
+	}
+	_ = store.CreateSchedule(context.Background(), sched)
+
+	err := mgr.Tick(context.Background())
+	if err != nil {
+		t.Fatalf("Tick itself should not return error: %v", err)
+	}
+}
+
+func TestExpandField(t *testing.T) {
+	tests := []struct {
+		field    string
+		min, max int
+		want     int // length of result
+	}{
+		{"*", 0, 59, 60},
+		{"*/15", 0, 59, 4},
+		{"1-5", 0, 59, 5},
+		{"1,3,5", 0, 59, 3},
+		{"0", 0, 59, 1},
+	}
+	for _, tt := range tests {
+		result := expandField(tt.field, tt.min, tt.max)
+		if len(result) != tt.want {
+			t.Errorf("expandField(%q, %d, %d): expected %d values, got %d: %v",
+				tt.field, tt.min, tt.max, tt.want, len(result), result)
+		}
+	}
+}
+
+func TestDueSchedules(t *testing.T) {
+	store := NewInMemoryScheduleStore()
+	ctx := context.Background()
+
+	past := time.Now().Add(-1 * time.Minute)
+	future := time.Now().Add(1 * time.Hour)
+
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s1", Enabled: true, NextRunAt: &past})
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s2", Enabled: true, NextRunAt: &future})
+	_ = store.CreateSchedule(ctx, &Schedule{ID: "s3", Enabled: false, NextRunAt: &past})
+
+	due, err := store.DueSchedules(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Errorf("expected 1 due schedule, got %d", len(due))
 	}
 }
