@@ -625,13 +625,13 @@ func TestRerunExecution(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Router().ServeHTTP(w, req)
 
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("expected 501, got %d: %s", w.Code, w.Body.String())
 	}
 	var resp map[string]string
 	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["status"] != "accepted" {
-		t.Errorf("expected accepted, got %s", resp["status"])
+	if resp["error"] != "rerun is not yet implemented" {
+		t.Errorf("expected 'rerun is not yet implemented', got %s", resp["error"])
 	}
 }
 

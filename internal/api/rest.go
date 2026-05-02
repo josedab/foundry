@@ -314,14 +314,7 @@ func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
 		return
 	}
-	fromStep := r.URL.Query().Get("from_step")
-	_ = fromStep
-	// Re-run is a placeholder — requires full execution engine integration
-	writeJSON(w, http.StatusAccepted, map[string]string{
-		"status":       "accepted",
-		"execution_id": id,
-		"message":      "rerun queued",
-	})
+	writeError(w, r, http.StatusNotImplemented, "rerun is not yet implemented")
 }
 
 func (s *RESTServer) getExecutionTimeline(w http.ResponseWriter, r *http.Request) {
