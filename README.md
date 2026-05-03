@@ -477,7 +477,7 @@ All configuration is via environment variables:
 - **Prometheus metrics** at `/metrics` — workflow counts, step durations, cost tracking, worker pool stats
 - **Structured JSON logging** via `log/slog` — all logs include trace context
 - **Health check** at `/api/v1/health` (detailed) and `/healthz` (heartbeat)
-- **OpenTelemetry** _(planned — currently a no-op)_ — configured via `FOUNDRY_OTLP_ENDPOINT`; setting this variable is accepted but does not export traces or metrics yet
+- **OpenTelemetry** — configured via `FOUNDRY_OTLP_ENDPOINT`; exports traces via OTLP gRPC when set, disabled when unset (default)
 
 ## Project Structure
 
