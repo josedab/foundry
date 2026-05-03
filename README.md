@@ -185,6 +185,32 @@ func main() {
 
 > See [`examples/sdk/main.go`](examples/sdk/main.go) for a complete runnable example with error handling.
 
+### Client Options
+
+```go
+// Use a custom HTTP client (e.g., for timeouts, proxies, or TLS configuration)
+client := sdk.NewClient("http://localhost:8080",
+    sdk.WithAPIKey("my-secret-key"),
+    sdk.WithHTTPClient(&http.Client{Timeout: 60 * time.Second}),
+)
+```
+
+### Model Fallback
+
+Use `Fallback()` to specify a cheaper or faster model that the scheduler can
+fall back to when the primary model is unavailable or budget-constrained:
+
+```go
+wf := sdk.NewWorkflow("summarizer", "1.0").
+    WithCostBudget(0.10, "suspend").
+    AddStep(
+        sdk.NewModelCall("summarize").
+            Model("gpt-4o").
+            Fallback("gpt-4o-mini").
+            Prompt("Summarize: {input.text}"),
+    )
+```
+
 ### SDK API Coverage
 
 | REST Endpoint | SDK Method | Status |
