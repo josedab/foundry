@@ -64,7 +64,7 @@ Foundry sets the following HTTP security headers on **all** responses via middle
 | Header | Value | Purpose |
 |--------|-------|---------|
 | `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` | Enforce HTTPS (HSTS) |
-| `Content-Security-Policy` | `default-src 'none'` | Block all content loading (API-only server) |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'` | Restrict content loading to same origin (dashboard SPA) |
 | `X-Frame-Options` | `DENY` | Prevent clickjacking |
 | `X-Content-Type-Options` | `nosniff` | Prevent MIME-type sniffing |
 | `Referrer-Policy` | `no-referrer` | Suppress referrer headers |
