@@ -19,11 +19,13 @@ import (
 "github.com/foundry-ai/foundry/internal/engine"
 "github.com/foundry-ai/foundry/internal/events"
 "github.com/foundry-ai/foundry/internal/grpcapi"
+"github.com/foundry-ai/foundry/internal/handlers"
 "github.com/foundry-ai/foundry/internal/llm"
 "github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/observability"
 "github.com/foundry-ai/foundry/internal/store"
 "github.com/foundry-ai/foundry/internal/telemetry"
+foundrytest "github.com/foundry-ai/foundry/internal/testing"
 "github.com/foundry-ai/foundry/internal/worker"
 )
 
@@ -40,6 +42,14 @@ cli.Register(&cli.Command{
 	Run: func(args []string) error {
 		return runServer()
 	},
+})
+
+// Register test command
+cli.Register(&cli.Command{
+	Name:        "test",
+	Description: "Run workflow tests with mock providers",
+	Usage:       "<test-file.yaml> [--format junit|text] [--update-snapshots]",
+	Run:         runTestCommand,
 })
 
 // If called with a known subcommand (not serve), use CLI dispatcher
@@ -156,6 +166,13 @@ llm.RegisterAllHandlers(llmRegistry, func(name string, h func(context.Context, m
 // Agent loop handler
 agentHandler := agentloop.NewHandler(llmRegistry, logger)
 executor.RegisterHandler("agent.loop", agentHandler.Execute)
+
+// Built-in handler registry
+handlerRegistry := handlers.NewRegistry(logger)
+handlerRegistry.RegisterAll(func(name string, h func(context.Context, model.Step, []byte) ([]byte, float64, error)) {
+	executor.RegisterHandler(name, h)
+})
+logger.Info("built-in handlers registered", slog.Int("count", len(handlerRegistry.List())))
 
 // Worker pools
 poolSizes := map[string]int{
@@ -343,4 +360,38 @@ func findStepExecution(ctx context.Context, db store.Store, executionID, stepID 
 		return nil, fmt.Errorf("finding step execution for step %s: %w", stepID, err)
 	}
 	return se, nil
+}
+
+func runTestCommand(args []string) error {
+	if len(args) == 0 || cli.HasFlag(args, "--help", "-h") {
+		fmt.Println("Usage: foundry test <test-file.yaml> [--format junit|text] [--update-snapshots]")
+		fmt.Println("\nRun workflow tests with mock providers and assertions.")
+		return nil
+	}
+
+	testFile := args[0]
+	format, _ := cli.ParseFlag(args, "--format")
+	if format == "" {
+		format = "text"
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	result, err := foundrytest.RunTestSuite(testFile, logger)
+	if err != nil {
+		return fmt.Errorf("running test suite: %w", err)
+	}
+
+	switch format {
+	case "junit":
+		// Convert suite result to TestResults for JUnit
+		fmt.Println(foundrytest.FormatSuiteResult(result))
+	default:
+		fmt.Print(foundrytest.FormatSuiteResult(result))
+	}
+
+	if result.Failed > 0 {
+		return fmt.Errorf("%d test(s) failed", result.Failed)
+	}
+	return nil
 }
