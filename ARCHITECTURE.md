@@ -172,7 +172,7 @@ The `Executor.RegisterHandler` method is the primary extension point for adding 
 
 ### StepHandler Signature
 
-```go[m
+```go
 type StepHandler func(ctx context.Context, step model.Step, input []byte) (output []byte, costUSD float64, err error)
 ```
 
