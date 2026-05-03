@@ -291,7 +291,9 @@ func (p *PromptInjectionDetector) Check(_ context.Context, data []byte, _ map[st
 }
 
 // RegexGuardrail applies custom regex patterns from config.
-type RegexGuardrail struct{}
+type RegexGuardrail struct {
+	cache sync.Map // pattern string → *regexp.Regexp
+}
 
 func (r *RegexGuardrail) Name() string { return "regex" }
 
@@ -312,10 +314,17 @@ func (r *RegexGuardrail) Check(_ context.Context, data []byte, config map[string
 			messages = append(messages, fmt.Sprintf("regex pattern too long (%d chars, max %d)", len(patternStr), maxRegexPatternLength))
 			continue
 		}
-		re, err := regexp.Compile(patternStr)
-		if err != nil {
-			messages = append(messages, fmt.Sprintf("invalid regex pattern %q: %v", patternStr, err))
-			continue
+		var re *regexp.Regexp
+		if cached, ok := r.cache.Load(patternStr); ok {
+			re = cached.(*regexp.Regexp)
+		} else {
+			compiled, err := regexp.Compile(patternStr)
+			if err != nil {
+				messages = append(messages, fmt.Sprintf("invalid regex pattern %q: %v", patternStr, err))
+				continue
+			}
+			re = compiled
+			r.cache.Store(patternStr, re)
 		}
 		if re.MatchString(text) {
 			messages = append(messages, fmt.Sprintf("regex pattern matched: %s", patternStr))
