@@ -512,6 +512,220 @@ func TestEvalDashboard_AverageScore_NoRecords(t *testing.T) {
 	}
 }
 
+func TestEvalDashboard_CompareVersions_NoRecords(t *testing.T) {
+	t.Parallel()
+	dash := NewEvalDashboard(100)
+	comp := dash.CompareVersions("nonexistent")
+	if len(comp) != 0 {
+		t.Errorf("expected empty map, got %d entries", len(comp))
+	}
+}
+
+// --- Rubric Tests ---
+
+func TestEvaluateWithRubric_ExactMatch(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "test-rubric",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "hello world", Threshold: 1.0},
+		},
+	}
+	result := EvaluateWithRubric(rubric, "hello world", slog.Default())
+	if !result.Passed {
+		t.Error("expected rubric to pass")
+	}
+	if result.OverallScore != 1.0 {
+		t.Errorf("expected score 1.0, got %f", result.OverallScore)
+	}
+}
+
+func TestEvaluateWithRubric_FailsThreshold(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "test-rubric",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "expected", Threshold: 0.5},
+		},
+	}
+	result := EvaluateWithRubric(rubric, "different", slog.Default())
+	if result.Passed {
+		t.Error("expected rubric to fail")
+	}
+}
+
+func TestEvaluateWithRubric_JSONValid(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "json-rubric",
+		Criteria: []Criterion{
+			{Name: "valid-json", MetricType: "json_valid", Weight: 1.0},
+		},
+	}
+	result := EvaluateWithRubric(rubric, `{"key":"value"}`, slog.Default())
+	if !result.Passed {
+		t.Error("expected valid JSON to pass")
+	}
+}
+
+func TestEvaluateWithRubric_LengthRange(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "length-rubric",
+		Criteria: []Criterion{
+			{Name: "length", MetricType: "length_range", Weight: 1.0, MinLength: 5, MaxLength: 100},
+		},
+	}
+	result := EvaluateWithRubric(rubric, "hello world", slog.Default())
+	if !result.Passed {
+		t.Error("expected length in range to pass")
+	}
+}
+
+func TestEvaluateWithRubric_UnknownMetric(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "unknown-rubric",
+		Criteria: []Criterion{
+			{Name: "unknown", MetricType: "nonexistent_metric", Weight: 1.0},
+		},
+	}
+	result := EvaluateWithRubric(rubric, "output", slog.Default())
+	if result.OverallScore != 0 {
+		t.Errorf("expected 0 score for unknown metric, got %f", result.OverallScore)
+	}
+}
+
+func TestEvaluateWithRubric_QualityGatePasses(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "gated-rubric",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "hello"},
+		},
+		QualityGate: &QualityGate{
+			MinOverallScore: 0.5,
+			FailAction:      "fail",
+		},
+	}
+	result := EvaluateWithRubric(rubric, "hello", slog.Default())
+	if !result.Passed {
+		t.Error("expected quality gate to pass")
+	}
+	if result.GateResult == nil {
+		t.Fatal("expected gate result")
+	}
+	if !result.GateResult.Passed {
+		t.Error("expected gate to pass")
+	}
+}
+
+func TestEvaluateWithRubric_QualityGateFails(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "gated-rubric",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "expected"},
+		},
+		QualityGate: &QualityGate{
+			MinOverallScore: 0.9,
+			FailAction:      "fail",
+		},
+	}
+	result := EvaluateWithRubric(rubric, "different", slog.Default())
+	if result.Passed {
+		t.Error("expected quality gate to cause failure")
+	}
+}
+
+func TestEvaluateWithRubric_QualityGateWarnOnly(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "warn-rubric",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "expected"},
+		},
+		QualityGate: &QualityGate{
+			MinOverallScore: 0.9,
+			FailAction:      "warn",
+		},
+	}
+	result := EvaluateWithRubric(rubric, "different", slog.Default())
+	// With warn, gate doesn't cause overall failure
+	if result.GateResult != nil && result.GateResult.Passed {
+		t.Error("expected gate to detect issue")
+	}
+}
+
+func TestEvaluateWithRubric_MultiCriteria(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "multi-rubric",
+		Criteria: []Criterion{
+			{Name: "json", MetricType: "json_valid", Weight: 2.0},
+			{Name: "match", MetricType: "exact_match", Weight: 1.0, Reference: "different"},
+		},
+	}
+	result := EvaluateWithRubric(rubric, `{"key":"value"}`, slog.Default())
+	if len(result.CriteriaResults) != 2 {
+		t.Errorf("expected 2 criteria results, got %d", len(result.CriteriaResults))
+	}
+	// JSON valid = 1.0 * 2.0, exact match = 0.0 * 1.0 → overall = 2/3 ≈ 0.667
+	if result.OverallScore < 0.6 || result.OverallScore > 0.7 {
+		t.Errorf("expected ~0.667, got %f", result.OverallScore)
+	}
+}
+
+func TestEvaluateWithRubric_DefaultWeight(t *testing.T) {
+	t.Parallel()
+	rubric := &RubricConfig{
+		Name: "default-weight",
+		Criteria: []Criterion{
+			{Name: "match", MetricType: "exact_match", Weight: 0, Reference: "hello"}, // 0 → defaults to 1.0
+		},
+	}
+	result := EvaluateWithRubric(rubric, "hello", slog.Default())
+	if result.OverallScore != 1.0 {
+		t.Errorf("expected 1.0, got %f", result.OverallScore)
+	}
+}
+
+func TestLoadRubric_NonexistentFile(t *testing.T) {
+	t.Parallel()
+	_, err := LoadRubric("/nonexistent/path.yaml")
+	if err == nil {
+		t.Error("expected error for nonexistent file")
+	}
+}
+
+func TestFormatRubricResult(t *testing.T) {
+	t.Parallel()
+	result := &RubricResult{
+		RubricName:   "test",
+		OverallScore: 0.85,
+		Passed:       true,
+		CriteriaResults: []CriterionResult{
+			{Name: "accuracy", Score: 0.9, Passed: true},
+		},
+	}
+	formatted := FormatRubricResult(result)
+	if formatted == "" {
+		t.Error("expected non-empty formatted result")
+	}
+}
+
+func TestGenerateCIReport(t *testing.T) {
+	t.Parallel()
+	results := []RubricResult{
+		{RubricName: "r1", OverallScore: 0.9, Passed: true},
+		{RubricName: "r2", OverallScore: 0.3, Passed: false},
+	}
+	report := GenerateCIReport(results)
+	if report == nil {
+		t.Fatal("expected non-nil report")
+	}
+}
+
 // evalMockProvider implements llm.LLMProvider for eval tests.
 type evalMockProvider struct {
 	content string
