@@ -66,6 +66,7 @@ type Step struct {
 	Type         StepType               `yaml:"type" json:"type"`
 	Dependencies []string               `yaml:"dependencies,omitempty" json:"dependencies,omitempty"`
 	Handler      string                 `yaml:"handler" json:"handler"`
+	Uses         string                 `yaml:"uses,omitempty" json:"uses,omitempty"` // component ref
 	Config       map[string]interface{} `yaml:"config,omitempty" json:"config,omitempty"`
 	CostModel    *CostModel             `yaml:"cost_model,omitempty" json:"cost_model,omitempty"`
 	RetryPolicy  *RetryPolicy           `yaml:"retry_policy,omitempty" json:"retry_policy,omitempty"`
@@ -84,6 +85,14 @@ type RoutingConfig struct {
 	QualityThreshold float64  `yaml:"quality_threshold" json:"quality_threshold"`
 }
 
+// ImportRef references a reusable workflow component.
+type ImportRef struct {
+	Uses      string            `yaml:"uses" json:"uses"`             // e.g. "rag-pipeline@1.2"
+	Alias     string            `yaml:"alias,omitempty" json:"alias,omitempty"`
+	InputMap  map[string]string `yaml:"input_map,omitempty" json:"input_map,omitempty"`
+	OutputMap map[string]string `yaml:"output_map,omitempty" json:"output_map,omitempty"`
+}
+
 // Workflow is a declarative capability graph.
 type Workflow struct {
 	ID          string         `yaml:"id" json:"id"`
@@ -95,6 +104,7 @@ type Workflow struct {
 	Routing     *RoutingConfig `yaml:"routing,omitempty" json:"routing,omitempty"`
 	Schedule    string         `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	Namespace   string         `yaml:"namespace,omitempty" json:"namespace,omitempty"`
+	Imports     []ImportRef    `yaml:"imports,omitempty" json:"imports,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
