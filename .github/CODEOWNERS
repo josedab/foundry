@@ -2,11 +2,9 @@
 * @foundry-ai/maintainers
 
 # Core engine
-/internal/engine/ @foundry-ai/maintainers
-/internal/cost/ @foundry-ai/maintainers
+/internal/ @foundry-ai/maintainers
 
 # API surface
-/internal/api/ @foundry-ai/maintainers
 /pkg/ @foundry-ai/maintainers
 
 # Infrastructure and CI
@@ -14,3 +12,10 @@
 /Dockerfile @foundry-ai/maintainers
 /docker-compose.yml @foundry-ai/maintainers
 /Makefile @foundry-ai/maintainers
+
+# SDKs
+/sdks/python/ @foundry-ai/python-maintainers
+/sdks/typescript/ @foundry-ai/typescript-maintainers
+
+# Documentation
+/website/ @foundry-ai/docs-maintainers
