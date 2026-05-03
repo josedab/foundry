@@ -77,6 +77,7 @@ func (c *Config) validate() {
 	}
 }
 
+// envStr returns the value of the environment variable key, or def if unset/empty.
 func envStr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -84,6 +85,8 @@ func envStr(key, def string) string {
 	return def
 }
 
+// envInt returns the integer value of the environment variable key, or def if unset/empty.
+// Logs a warning and returns def if the value cannot be parsed as an integer.
 func envInt(key string, def int) int {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -95,6 +98,7 @@ func envInt(key string, def int) int {
 	return def
 }
 
+// envBool returns the boolean value of the environment variable key, or def if unset/empty.
 func envBool(key string, def bool) bool {
 	if v := os.Getenv(key); v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
@@ -106,6 +110,8 @@ func envBool(key string, def bool) bool {
 	return def
 }
 
+// envDuration returns the duration value of the environment variable key, or def if unset/empty.
+// Logs a warning and returns def if the value cannot be parsed as a duration.
 func envDuration(key string, def time.Duration) time.Duration {
 	if v := os.Getenv(key); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
