@@ -185,6 +185,8 @@ func main() {
 
 > See [`examples/sdk/main.go`](examples/sdk/main.go) for a complete runnable example with error handling.
 
+> **Tip:** `ToYAML()` silently returns an empty string on marshaling errors. Use `ToYAMLErr()` for error-aware serialization in production code. Use `WithDescription(desc)` on the workflow builder to set a human-readable description.
+
 ### Example Workflows
 
 The [`examples/`](examples/) directory contains ready-to-use YAML workflow definitions:
@@ -210,7 +212,19 @@ client := sdk.NewClient("http://localhost:8080",
     sdk.WithAPIKey("my-secret-key"),
     sdk.WithHTTPClient(&http.Client{Timeout: 60 * time.Second}),
 )
+
+// Multi-tenant: set X-Tenant-ID header on every request
+client := sdk.NewClient("http://localhost:8080",
+    sdk.WithAPIKey("my-secret-key"),
+    sdk.WithTenantID("tenant-abc-123"),
+)
 ```
+
+| Option | Description |
+|--------|-------------|
+| `WithAPIKey(key)` | Sets the `Authorization: Bearer <key>` header for authentication |
+| `WithHTTPClient(client)` | Uses a custom `*http.Client` (e.g., for timeouts, proxies, or TLS) |
+| `WithTenantID(id)` | Sets the `X-Tenant-ID` header on every request for multi-tenant isolation |
 
 ### Model Fallback
 
@@ -434,14 +448,92 @@ curl -s http://localhost:8080/api/v1/executions/<EXEC_ID>
 
 </details>
 
+## gRPC API
+
+Foundry exposes a gRPC server on `FOUNDRY_GRPC_PORT` (default `9090`) that mirrors the REST API with additional streaming support.
+
+| RPC Method | Description |
+|------------|-------------|
+| `CreateWorkflow` | Create a workflow from YAML definition |
+| `GetWorkflow` | Retrieve a workflow by ID |
+| `RunWorkflow` | Start a workflow execution |
+| `GetExecution` | Retrieve an execution by ID |
+| `CancelExecution` | Cancel a running execution |
+| `StreamExecution` | Server-streaming execution events (30-minute timeout) |
+| `Health` | Service health check |
+
+**Authentication:** When `FOUNDRY_API_KEY` is set, gRPC requests require a `Bearer <key>` token in the `authorization` metadata field. Both unary and streaming RPCs are authenticated.
+
+**Interceptors:** The gRPC server includes logging, panic recovery, authentication, and metrics interceptors for unary calls, plus logging and authentication interceptors for streaming calls.
+
 ## Step Types
 
-| Type | Description | Key Fields |
-|------|-------------|------------|
-| `inference` | LLM/model inference | `handler`, `config` (model, system_prompt, temperature) |
-| `io` | External I/O (APIs, databases) | `handler`, `config` |
-| `cpu` | Local computation / conditional logic | `handler`, `config` (expression) |
-| `human_approval` | Wait for human approval | `handler`, `config` (prompt), `timeout` |
+| Type | Description | Key Fields | Scheduler Pool |
+|------|-------------|------------|----------------|
+| `inference` | LLM/model inference | `handler`, `config` (model, system_prompt, temperature) | inference |
+| `io` | External I/O (APIs, databases) | `handler`, `config` | io |
+| `cpu` | Local computation / conditional logic | `handler`, `config` (expression) | cpu |
+| `human_approval` | Wait for human approval | `handler`, `config` (prompt), `timeout` | human_approval |
+| `agent_loop` | Autonomous agent with iterative tool-use loop | `handler`, `config` (model, tools, max_iterations) | inference |
+| `workflow` | Sub-workflow invocation (nested DAG) | `handler`, `config` (workflow_id) | io |
+| `eval` | Evaluation / scoring of outputs | `handler`, `config` (criteria, rubric) | cpu |
+| `memory` | Read/write execution memory or context | `handler`, `config` (operation, key) | io |
+| `ensemble` | Run multiple models and aggregate results | `handler`, `config` (models, strategy) | inference |
+
+## Template Variables
+
+Step configs support template variables using `{...}` syntax. Variables are resolved at execution time by the template resolver.
+
+| Pattern | Description | Example |
+|---------|-------------|---------|
+| `{input.<field>}` | References a field from the execution input payload | `{input.text}`, `{input.user.name}` |
+| `{<step_id>.output.<field>}` | References an output field from a completed upstream step | `{classify.output.category}` |
+| `{secret.<NAME>}` | Resolves a secret value (see [Secrets](#secrets) below) | `{secret.OPENAI_KEY}` |
+
+**Resolution rules:**
+
+- If a single variable occupies the entire string value, the resolved value retains its original type (object, array, number, etc.).
+- When a variable appears within a larger string, it is interpolated as a string via `fmt.Sprintf("%v", val)`.
+- Unresolvable `{input.*}` and `{step_id.output.*}` references are kept as-is (no error). Unresolvable `{secret.*}` references return an error.
+- Nested field access is supported: `{input.user.address.city}`.
+
+**Shorthand:** In YAML workflow definitions, step output references can use the shorthand `{step_id.field}` (e.g., `{classify.category}`). This is resolved by the YAML parser before execution.
+
+## Secrets
+
+Foundry provides two secrets backends to securely inject API keys, credentials, and other sensitive values into workflow step configs.
+
+### Environment Variable Secrets (default)
+
+Set secrets as environment variables with the `FOUNDRY_SECRET_` prefix:
+
+```bash
+export FOUNDRY_SECRET_OPENAI_KEY=sk-abc123
+export FOUNDRY_SECRET_DB_PASSWORD=my-db-pass
+```
+
+Reference them in step configs with `{secret.NAME}` (case-insensitive lookup, uppercased for env var):
+
+```yaml
+steps:
+  - id: query_db
+    type: io
+    handler: database.query
+    config:
+      connection_string: "postgres://user:{secret.DB_PASSWORD}@host/db"
+```
+
+### HashiCorp Vault Secrets
+
+When `VAULT_ADDR` and `VAULT_TOKEN` are set, Foundry automatically uses Vault as the secrets backend instead of environment variables.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VAULT_ADDR` | _(unset)_ | HashiCorp Vault server address (e.g., `https://vault.example.com:8200`) |
+| `VAULT_TOKEN` | _(unset)_ | Vault authentication token |
+| `VAULT_SECRET_PATH` | `secret/data/foundry` | Vault KV v2 secret path |
+
+The `{secret.NAME}` syntax works identically regardless of the backend — switching from env vars to Vault requires no workflow changes.
 
 ## Configuration
 
@@ -451,7 +543,7 @@ All configuration is via environment variables:
 |----------|---------|-------------|
 | `FOUNDRY_DEV_MODE` | `false` | Use SQLite (dev) vs PostgreSQL (prod) |
 | `FOUNDRY_HTTP_PORT` | `8080` | REST API port |
-| `FOUNDRY_GRPC_PORT` | `9090` | gRPC API port _(reserved for future use)_ |
+| `FOUNDRY_GRPC_PORT` | `9090` | gRPC API port (see [gRPC API](#grpc-api)) |
 | `FOUNDRY_DATABASE_URL` | `foundry.db` | SQLite path or PostgreSQL URL |
 | `FOUNDRY_LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `FOUNDRY_SHUTDOWN_TIMEOUT` | `30s` | Graceful shutdown timeout |
@@ -469,6 +561,10 @@ All configuration is via environment variables:
 | `GOOGLE_API_KEY` | _(unset)_ | Google AI API key (enables `google.chat` handler) |
 | `GOOGLE_BASE_URL` | _(unset)_ | Custom Google AI API base URL |
 | `OLLAMA_BASE_URL` | _(unset)_ | Ollama API base URL (e.g., `http://localhost:11434`) |
+| `FOUNDRY_SECRET_*` | _(unset)_ | Secret values accessible via `{secret.NAME}` in step configs |
+| `VAULT_ADDR` | _(unset)_ | HashiCorp Vault address; enables Vault secrets backend |
+| `VAULT_TOKEN` | _(unset)_ | Vault authentication token |
+| `VAULT_SECRET_PATH` | `secret/data/foundry` | Vault KV v2 secret path |
 
 > **Note:** At least one LLM provider API key is required for inference steps. See `.env.example` for a full template.
 
@@ -543,6 +639,9 @@ make lint
 
 # Clean build artifacts
 make clean
+
+# Dev with PostgreSQL via Docker (no local Go needed)
+make docker-dev
 ```
 
 ## Troubleshooting
