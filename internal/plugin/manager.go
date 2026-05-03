@@ -198,11 +198,17 @@ func (m *Manager) Execute(ctx context.Context, pluginID string, req ExecuteReque
 				entry.status = "error"
 				entry.lastError = fmt.Sprintf("panic: %v", r)
 				m.mu.Unlock()
-				ch <- result{nil, fmt.Errorf("plugin panicked: %v", r)}
+				select {
+				case ch <- result{nil, fmt.Errorf("plugin panicked: %v", r)}:
+				case <-execCtx.Done():
+				}
 			}
 		}()
 		resp, err := pluginRef.Execute(execCtx, req)
-		ch <- result{resp, err}
+		select {
+		case ch <- result{resp, err}:
+		case <-execCtx.Done():
+		}
 	}()
 
 	select {
