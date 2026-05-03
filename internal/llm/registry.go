@@ -33,13 +33,14 @@ type StreamChunk struct {
 
 // Response represents the result of an LLM call.
 type Response struct {
-	Content      string  `json:"content"`
-	Model        string  `json:"model"`
-	Provider     string  `json:"provider"`
-	InputTokens  int     `json:"input_tokens"`
-	OutputTokens int     `json:"output_tokens"`
-	CostUSD      float64 `json:"cost_usd"`
-	Latency      float64 `json:"latency_seconds"`
+	Content      string     `json:"content"`
+	Model        string     `json:"model"`
+	Provider     string     `json:"provider"`
+	InputTokens  int        `json:"input_tokens"`
+	OutputTokens int        `json:"output_tokens"`
+	CostUSD      float64    `json:"cost_usd"`
+	Latency      float64    `json:"latency_seconds"`
+	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
 }
 
 // Request represents a request to an LLM provider.
@@ -49,13 +50,16 @@ type Request struct {
 	MaxTokens   int                    `json:"max_tokens,omitempty"`
 	Temperature float64                `json:"temperature,omitempty"`
 	Stream      bool                   `json:"stream,omitempty"`
+	Tools       []Tool                 `json:"tools,omitempty"`
 	Config      map[string]interface{} `json:"config,omitempty"`
 }
 
 // Message is a chat message.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
 // LLMProvider defines the interface for LLM provider implementations.
