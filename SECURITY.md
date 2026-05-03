@@ -69,5 +69,6 @@ Foundry sets the following HTTP security headers on **all** responses via middle
 | `X-Content-Type-Options` | `nosniff` | Prevent MIME-type sniffing |
 | `Referrer-Policy` | `no-referrer` | Suppress referrer headers |
 | `Cache-Control` | `no-store` | Prevent response caching |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Disable access to camera, microphone, and geolocation APIs |
 
 > **Reverse proxy deployments:** If Foundry runs behind nginx, Caddy, or another reverse proxy, these headers are already set by Foundry. Configure your proxy to avoid duplicating them (e.g., use `proxy_pass_header` in nginx or let Caddy's `header` directive only add headers Foundry doesn't set). Duplicate or conflicting `Strict-Transport-Security` values can cause browser warnings.
