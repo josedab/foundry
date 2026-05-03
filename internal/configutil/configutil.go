@@ -3,7 +3,10 @@
 // instead of silently returning zero values.
 package configutil
 
-import "log/slog"
+import (
+	"fmt"
+	"log/slog"
+)
 
 // String extracts a string value from a config map.
 // Returns def if the key is missing. Logs a warning if the value is present
@@ -76,4 +79,28 @@ func Bool(config map[string]interface{}, key string, def bool) bool {
 		return def
 	}
 	return b
+}
+
+// StringMap extracts a map[string]string from a config map.
+// Accepts map[string]interface{} (converts values to strings) or map[string]string.
+// Returns an empty map if the key is missing or has the wrong type.
+func StringMap(config map[string]interface{}, key string) map[string]string {
+	v, ok := config[key]
+	if !ok {
+		return map[string]string{}
+	}
+	switch m := v.(type) {
+	case map[string]string:
+		return m
+	case map[string]interface{}:
+		result := make(map[string]string, len(m))
+		for k, val := range m {
+			result[k] = fmt.Sprintf("%v", val)
+		}
+		return result
+	default:
+		slog.Warn("config type mismatch: expected map",
+			slog.String("key", key), slog.Any("value", v))
+		return map[string]string{}
+	}
 }
