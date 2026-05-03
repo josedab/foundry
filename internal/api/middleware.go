@@ -73,6 +73,7 @@ func apiKeyAuth(expectedKey string) func(http.Handler) http.Handler {
 				return
 			}
 			token := strings.TrimPrefix(auth, "Bearer ")
+			// Use constant-time comparison to prevent timing-based API key enumeration attacks
 			if token == auth || subtle.ConstantTimeCompare([]byte(token), []byte(expectedKey)) != 1 {
 				writeError(w, r, http.StatusUnauthorized, "invalid API key")
 				return
