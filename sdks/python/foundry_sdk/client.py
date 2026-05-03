@@ -142,6 +142,29 @@ class FoundryClient:
         self._raise_for_status(resp)
         return resp.json()
 
+    # --- Streaming ---
+
+    def stream_execution(
+        self,
+        execution_id: str,
+        step_id: Optional[str] = None,
+    ) -> "Iterator[dict[str, Any]]":
+        """Stream real-time LLM output chunks for an execution via SSE."""
+        import json as _json
+
+        params: dict[str, str] = {}
+        if step_id:
+            params["step_id"] = step_id
+        url = f"/executions/{execution_id}/stream"
+        with self._client.stream("GET", url, params=params, timeout=None) as resp:
+            self._raise_for_status(resp)
+            for line in resp.iter_lines():
+                if line.startswith("data: "):
+                    try:
+                        yield _json.loads(line[6:])
+                    except _json.JSONDecodeError:
+                        continue
+
 
 class AsyncFoundryClient:
     """Async client for the Foundry REST API."""

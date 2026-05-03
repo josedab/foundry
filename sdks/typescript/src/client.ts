@@ -6,6 +6,7 @@ import {
   StatsResponse,
   HealthResponse,
   ErrorResponse,
+  StreamChunk,
   isTerminal,
 } from "./models";
 
@@ -137,6 +138,48 @@ export class FoundryClient {
 
   async stats(): Promise<StatsResponse> {
     return this.get<StatsResponse>("/stats");
+  }
+
+  // --- Streaming ---
+
+  /**
+   * Stream real-time LLM output chunks for an execution via SSE.
+   * Returns an async iterable of StreamChunk objects.
+   */
+  async *streamExecution(
+    executionId: string,
+    stepId?: string,
+  ): AsyncGenerator<StreamChunk> {
+    let path = `/executions/${executionId}/stream`;
+    if (stepId) {
+      path += `?step_id=${stepId}`;
+    }
+    const url = `${this.baseURL}/api/v1${path}`;
+    const resp = await fetch(url, {
+      headers: { ...this.headers },
+    });
+    if (!resp.ok || !resp.body) {
+      throw new FoundryAPIError(resp.status, "stream failed");
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          try {
+            yield JSON.parse(line.slice(6)) as StreamChunk;
+          } catch {
+            // skip malformed chunks
+          }
+        }
+      }
+    }
   }
 
   // --- Internal HTTP helpers ---
