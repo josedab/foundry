@@ -22,6 +22,9 @@ const (
 	EventExecSuspended EventType = "execution.suspended"
 	EventExecCancelled EventType = "execution.cancelled"
 	EventCostUpdate    EventType = "cost.update"
+	EventStreamChunk   EventType = "stream.chunk"
+	EventStreamStart   EventType = "stream.start"
+	EventStreamEnd     EventType = "stream.end"
 )
 
 // Event represents a workflow execution event.
