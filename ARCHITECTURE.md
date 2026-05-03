@@ -44,9 +44,73 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
 | **cost** | `internal/cost/` | Per-execution cost tracking and budget enforcement |
 | **worker** | `internal/worker/` | Latency-class worker pools (inference, IO, CPU, human_approval) |
 | **dag** | `internal/dag/` | Directed acyclic graph construction and topological analysis |
+| **llm** | `internal/llm/` | Built-in LLM providers (OpenAI, Anthropic, Google, Ollama) with model routing and fallback |
+| **dashboard** | `internal/dashboard/` | Embedded web dashboard SPA for monitoring workflows and executions |
+| **events** | `internal/events/` | Event system (pub/sub) for workflow lifecycle notifications |
+| **schedule** | `internal/schedule/` | Cron-like workflow scheduling |
+| **guardrails** | `internal/guardrails/` | Input/output validation guardrails for step execution |
+| **approval** | `internal/approval/` | Human-in-the-loop approval flow management |
+| **checkpoint** | `internal/checkpoint/` | Execution checkpoint and replay support |
+| **secrets** | `internal/secrets/` | Secrets management for secure credential handling |
+| **audit** | `internal/audit/` | Audit logging for workflow and execution operations |
+| **namespace** | `internal/namespace/` | Multi-tenant namespace isolation |
+| **routing** | `internal/routing/` | Model routing and load balancing |
+| **memory** | `internal/memory/` | Execution memory and context management |
 | **observability** | `internal/observability/` | Prometheus metric definitions |
 | **telemetry** | `internal/telemetry/` | OpenTelemetry setup (OTLP exporter) |
 | **sdk** | `pkg/sdk/` | Go client library and workflow builder |
+
+## Built-in LLM Handlers
+
+Foundry includes a multi-provider LLM system (`internal/llm/`) that connects inference steps to real LLM APIs. The system supports model routing, fallback chains, streaming, and per-token cost tracking.
+
+### Supported Providers
+
+| Provider | Handler Name | Environment Variables | Example Models |
+|----------|-------------|----------------------|----------------|
+| OpenAI | `openai.chat` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | `gpt-4o`, `gpt-4o-mini` |
+| Anthropic | `anthropic.chat` | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` | `claude-sonnet-4-20250514`, `claude-3-5-haiku-20241022` |
+| Google AI | `google.chat` | `GOOGLE_API_KEY`, `GOOGLE_BASE_URL` | `gemini-pro`, `gemini-flash` |
+| Ollama | `ollama.chat` | `OLLAMA_BASE_URL` | Any locally hosted model |
+
+A generic `llm.chat` handler routes to the appropriate provider based on the model name.
+
+### Provider Configuration
+
+Set the API key for each provider you want to use. Providers without a key are skipped during registration:
+
+```bash
+export OPENAI_API_KEY="sk-..."
+export ANTHROPIC_API_KEY="sk-ant-..."
+# Optional: override base URLs for proxies or compatible APIs
+export OPENAI_BASE_URL="https://my-proxy.example.com/v1"
+```
+
+### Model Routing and Fallback
+
+The `Registry` resolves models by name. Models can use an explicit provider prefix (`openai/gpt-4o`) or be auto-resolved by checking each registered provider. Built-in fallback chains ensure resilience:
+
+- `gpt-4o` → `openai/gpt-4o-mini` → `anthropic/claude-3-5-haiku-20241022`
+- `claude-sonnet-4-20250514` → `anthropic/claude-3-5-haiku-20241022` → `openai/gpt-4o`
+
+### Custom LLM Handler
+
+To add a custom LLM provider, implement the `LLMProvider` interface and register it:
+
+```go
+type LLMProvider interface {
+    Name() Provider
+    Call(ctx context.Context, req *Request) (*Response, error)
+    CallStream(ctx context.Context, req *Request, onChunk func(StreamChunk)) (*Response, error)
+    Models() []string
+}
+
+// Register a custom provider
+registry := llm.NewRegistry(logger)
+registry.Register(myCustomProvider)
+```
+
+The `Response` struct includes `InputTokens`, `OutputTokens`, and `CostUSD` fields, enabling automatic cost tracking against the workflow's `cost_budget`.
 
 ## Execution Lifecycle
 
