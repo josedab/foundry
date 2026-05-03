@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Foundry! This guide will help you
 
 ### Prerequisites
 
-- Go 1.25+
+- Go 1.25.0
 - Make
 - (Optional) Docker & Docker Compose for running PostgreSQL
 
@@ -111,6 +111,33 @@ Database migrations are defined as raw SQL in `internal/store/migrations.go` (th
 2. Use `IF NOT EXISTS` for all `CREATE TABLE` and `CREATE INDEX` statements — migrations are re-applied on every startup and must be idempotent.
 3. Rollback is **not** supported; design migrations to be additive (add columns/tables, don't drop or rename).
 4. All SQL must be compatible with **both PostgreSQL and SQLite**. Avoid database-specific syntax (e.g., use `TEXT` instead of `VARCHAR`, avoid `SERIAL` — use the store's ID generation instead).
+
+## Release Process
+
+Foundry uses [GoReleaser](https://goreleaser.com) to build and publish releases.
+
+### Versioning
+
+The project follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The current version is set in the `Makefile` via the `VERSION` variable and injected at build time via `-ldflags`.
+
+### Creating a Release
+
+1. Ensure all tests and lints pass:
+   ```bash
+   make check
+   ```
+2. Tag the release commit:
+   ```bash
+   git tag -a v0.2.0 -m "Release v0.2.0"
+   git push origin v0.2.0
+   ```
+3. Run GoReleaser (requires the `goreleaser` CLI):
+   ```bash
+   make release
+   ```
+   This builds cross-platform binaries, generates checksums, and creates a GitHub release with the tag's changelog.
+
+> **CI note:** In CI, GoReleaser is triggered automatically by pushing a semver tag (`v*`).
 
 ## Reporting Issues
 
