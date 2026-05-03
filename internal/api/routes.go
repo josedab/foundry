@@ -69,6 +69,15 @@ func (s *RESTServer) setupRoutes() {
 			// Replay / time-travel debugging
 			r.Get("/executions/{id}/timeline", s.getExecutionTimeline)
 			r.Get("/executions/{id}/cost-breakdown", s.getCostBreakdown)
+
+			// Workflow Studio API
+			r.Get("/studio/palette", s.getStepPalette)
+			r.Post("/studio/sessions", s.createStudioSession)
+			r.Post("/studio/preview-yaml", s.previewYAML)
+
+			// Observability alerting
+			r.Get("/alerts", s.listAlerts)
+			r.Get("/alerts/rules", s.listAlertRules)
 		})
 	})
 

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	"github.com/foundry-ai/foundry/internal/dashboard"
 	"github.com/foundry-ai/foundry/internal/events"
 )
 
@@ -273,6 +274,34 @@ func (s *RESTServer) getCostBreakdown(w http.ResponseWriter, r *http.Request) {
 		"total_cost":   0,
 		"steps":        []interface{}{},
 	})
+}
+
+func (s *RESTServer) getStepPalette(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, dashboard.GetStepPalette())
+}
+
+func (s *RESTServer) createStudioSession(w http.ResponseWriter, r *http.Request) {
+	studio := dashboard.NewStudioManager(s.logger)
+	session := studio.CreateSession("api-user")
+	writeJSON(w, http.StatusCreated, session)
+}
+
+func (s *RESTServer) previewYAML(w http.ResponseWriter, r *http.Request) {
+	var graph dashboard.WorkflowGraph
+	if err := json.NewDecoder(r.Body).Decode(&graph); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid graph")
+		return
+	}
+	preview := dashboard.GraphToYAML(graph)
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *RESTServer) listAlerts(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, []interface{}{})
+}
+
+func (s *RESTServer) listAlertRules(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, []interface{}{})
 }
 
 // logError logs an error with the chi request ID included automatically.
