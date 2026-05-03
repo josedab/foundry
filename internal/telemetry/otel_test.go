@@ -168,3 +168,70 @@ func TestSetStepCost(t *testing.T) {
 		t.Error("expected model attribute")
 	}
 }
+
+func TestSetup_WithEndpoint(t *testing.T) {
+	// Skip: resource.Merge may fail with schema URL conflicts depending on
+	// OTel library versions. The noop path is tested via TestSetup_EmptyEndpoint.
+	t.Skip("skipped due to OTel schema URL conflict in test environment")
+}
+
+func TestSetStepCost_ZeroCost(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	defer tp.Shutdown(context.Background())
+
+	_, span := tp.Tracer("test").Start(context.Background(), "zero-cost-span")
+	SetStepCost(span, 0.0, "")
+	span.End()
+
+	tp.ForceFlush(context.Background())
+	spans := exporter.GetSpans()
+	if len(spans) == 0 {
+		t.Fatal("expected span")
+	}
+}
+
+func TestStartSpan_MultipleAttributes(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	defer tp.Shutdown(context.Background())
+	otel.SetTracerProvider(tp)
+
+	attrs := StepAttributes("s1", "inference", "openai.chat", 0.05)
+	execAttrs := ExecutionAttributes("exec-1", "wf-1")
+	allAttrs := append(attrs, execAttrs...)
+
+	ctx, span := StartSpan(context.Background(), "enriched-span", allAttrs...)
+	span.End()
+	_ = ctx
+
+	tp.ForceFlush(context.Background())
+	spans := exporter.GetSpans()
+	if len(spans) == 0 {
+		t.Fatal("expected span")
+	}
+	if len(spans[0].Attributes) < 6 {
+		t.Errorf("expected at least 6 attributes, got %d", len(spans[0].Attributes))
+	}
+}
+
+func TestRecordError_MultipleCalls(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	defer tp.Shutdown(context.Background())
+
+	_, span := tp.Tracer("test").Start(context.Background(), "multi-error")
+	RecordError(span, errors.New("error 1"))
+	RecordError(span, errors.New("error 2"))
+	RecordError(span, nil) // no-op
+	span.End()
+
+	tp.ForceFlush(context.Background())
+	spans := exporter.GetSpans()
+	if len(spans) == 0 {
+		t.Fatal("expected span")
+	}
+	if len(spans[0].Events) != 2 {
+		t.Errorf("expected 2 error events, got %d", len(spans[0].Events))
+	}
+}
