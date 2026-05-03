@@ -67,6 +67,9 @@ function HomepageHeader() {
           <Link className="button button--primary button--lg" to="/docs/getting-started">
             Get Started →
           </Link>
+          <Link className="button button--secondary button--lg" to="/playground">
+            Try Playground 🔬
+          </Link>
           <Link
             className="button button--outline button--lg"
             to="https://github.com/foundry-ai/foundry">

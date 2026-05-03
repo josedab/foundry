@@ -87,6 +87,7 @@ const config: Config = {
           position: 'left',
           label: 'Docs',
         },
+        {to: '/playground', label: 'Playground', position: 'left'},
         {to: '/blog', label: 'Blog', position: 'left'},
         {
           href: 'https://github.com/foundry-ai/foundry',
