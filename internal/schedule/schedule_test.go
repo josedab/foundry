@@ -277,7 +277,11 @@ func TestExpandField(t *testing.T) {
 		{"0", 0, 59, 1},
 	}
 	for _, tt := range tests {
-		result := expandField(tt.field, tt.min, tt.max)
+		result, err := expandField(tt.field, tt.min, tt.max)
+		if err != nil {
+			t.Errorf("expandField(%q, %d, %d): unexpected error: %v", tt.field, tt.min, tt.max, err)
+			continue
+		}
 		if len(result) != tt.want {
 			t.Errorf("expandField(%q, %d, %d): expected %d values, got %d: %v",
 				tt.field, tt.min, tt.max, tt.want, len(result), result)

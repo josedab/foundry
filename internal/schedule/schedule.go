@@ -146,7 +146,14 @@ func (m *Manager) Tick(ctx context.Context) error {
 		}
 
 		// Update schedule timing
-		loc, _ := time.LoadLocation(s.Timezone)
+		loc, err := time.LoadLocation(s.Timezone)
+		if err != nil {
+			m.logger.Warn("invalid timezone, using UTC",
+				slog.String("schedule_id", s.ID),
+				slog.String("timezone", s.Timezone),
+				slog.String("error", err.Error()))
+			loc = time.UTC
+		}
 		if loc == nil {
 			loc = time.UTC
 		}
@@ -234,11 +241,26 @@ func NextCronTime(expr string, after time.Time) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid cron expression")
 	}
 
-	minutes := expandField(fields[0], 0, 59)
-	hours := expandField(fields[1], 0, 23)
-	doms := expandField(fields[2], 1, 31)
-	months := expandField(fields[3], 1, 12)
-	dows := expandField(fields[4], 0, 6)
+	minutes, err := expandField(fields[0], 0, 59)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid minute field: %w", err)
+	}
+	hours, err := expandField(fields[1], 0, 23)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid hour field: %w", err)
+	}
+	doms, err := expandField(fields[2], 1, 31)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid day-of-month field: %w", err)
+	}
+	months, err := expandField(fields[3], 1, 12)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid month field: %w", err)
+	}
+	dows, err := expandField(fields[4], 0, 6)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid day-of-week field: %w", err)
+	}
 
 	// Start from one minute after the given time
 	t := after.Truncate(time.Minute).Add(time.Minute)
@@ -259,16 +281,19 @@ func NextCronTime(expr string, after time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("no next occurrence found within 1 year")
 }
 
-func expandField(field string, min, max int) []int {
+func expandField(field string, min, max int) ([]int, error) {
 	if field == "*" {
 		result := make([]int, 0, max-min+1)
 		for i := min; i <= max; i++ {
 			result = append(result, i)
 		}
-		return result
+		return result, nil
 	}
 	if strings.HasPrefix(field, "*/") {
-		step, _ := strconv.Atoi(field[2:])
+		step, err := strconv.Atoi(field[2:])
+		if err != nil {
+			return nil, fmt.Errorf("invalid step value %q: %w", field, err)
+		}
 		if step <= 0 {
 			step = 1
 		}
@@ -276,24 +301,33 @@ func expandField(field string, min, max int) []int {
 		for i := min; i <= max; i += step {
 			result = append(result, i)
 		}
-		return result
+		return result, nil
 	}
 
 	var result []int
 	for _, part := range strings.Split(field, ",") {
 		if strings.Contains(part, "-") {
 			rangeParts := strings.SplitN(part, "-", 2)
-			lo, _ := strconv.Atoi(rangeParts[0])
-			hi, _ := strconv.Atoi(rangeParts[1])
+			lo, err := strconv.Atoi(rangeParts[0])
+			if err != nil {
+				return nil, fmt.Errorf("invalid range start %q: %w", rangeParts[0], err)
+			}
+			hi, err := strconv.Atoi(rangeParts[1])
+			if err != nil {
+				return nil, fmt.Errorf("invalid range end %q: %w", rangeParts[1], err)
+			}
 			for i := lo; i <= hi; i++ {
 				result = append(result, i)
 			}
 		} else {
-			n, _ := strconv.Atoi(part)
+			n, err := strconv.Atoi(part)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value %q: %w", part, err)
+			}
 			result = append(result, n)
 		}
 	}
-	return result
+	return result, nil
 }
 
 func contains(slice []int, val int) bool {
