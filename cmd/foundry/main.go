@@ -275,7 +275,7 @@ case <-time.After(cfg.ShutdownTimeout):
 	grpcServer.ForceStop()
 }
 
-shutdownCtx, cancel := context.WithTimeout(ctx, cfg.ShutdownTimeout)
+shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 defer cancel()
 
 if err := httpServer.Shutdown(shutdownCtx); err != nil {
