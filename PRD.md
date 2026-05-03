@@ -2942,7 +2942,7 @@ await worker.start();
 #### Installation
 
 ```bash
-go get github.com/foundry-ai/foundry-sdk-go@v0.1.0
+go get github.com/foundry-ai/foundry/pkg/sdk@v0.1.0
 ```
 
 #### Workflow Definition
@@ -2955,7 +2955,7 @@ import (
 	"fmt"
 	"log"
 
-	foundry "github.com/foundry-ai/foundry-sdk-go"
+	foundry "github.com/foundry-ai/foundry/pkg/sdk"
 )
 
 func main() {
@@ -3698,7 +3698,7 @@ Release Artifacts:
   - Helm chart: foundry-{version}.tgz
   - Python SDK: foundry-sdk on PyPI
   - TypeScript SDK: @foundry/sdk on npm
-  - Go SDK: github.com/foundry-ai/foundry-sdk-go
+  - Go SDK: github.com/foundry-ai/foundry/pkg/sdk
 ```
 
 ---
