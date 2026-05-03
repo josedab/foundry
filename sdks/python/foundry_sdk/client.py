@@ -210,6 +210,15 @@ class AsyncFoundryClient:
         self._raise_for_status(resp)
         return Workflow.from_dict(resp.json())
 
+    async def list_workflows(self, limit: int = 100, offset: int = 0) -> list[Workflow]:
+        resp = await self._client.get("/workflows", params={"limit": limit, "offset": offset})
+        self._raise_for_status(resp)
+        return [Workflow.from_dict(w) for w in resp.json()]
+
+    async def delete_workflow(self, workflow_id: str) -> None:
+        resp = await self._client.delete(f"/workflows/{workflow_id}")
+        self._raise_for_status(resp)
+
     async def run_workflow(self, workflow_id: str, input_data: Optional[dict[str, Any]] = None) -> Execution:
         body: dict[str, Any] = {}
         if input_data:
@@ -222,6 +231,14 @@ class AsyncFoundryClient:
         resp = await self._client.get(f"/executions/{execution_id}")
         self._raise_for_status(resp)
         return Execution.from_dict(resp.json())
+
+    async def list_executions(self, workflow_id: str = "", limit: int = 100, offset: int = 0) -> list[Execution]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if workflow_id:
+            params["workflow_id"] = workflow_id
+        resp = await self._client.get("/executions", params=params)
+        self._raise_for_status(resp)
+        return [Execution.from_dict(e) for e in resp.json()]
 
     async def wait_for_completion(
         self,
@@ -241,6 +258,45 @@ class AsyncFoundryClient:
     async def cancel_execution(self, execution_id: str) -> None:
         resp = await self._client.post(f"/executions/{execution_id}/cancel")
         self._raise_for_status(resp)
+
+    async def suspend_execution(self, execution_id: str) -> None:
+        resp = await self._client.post(f"/executions/{execution_id}/suspend")
+        self._raise_for_status(resp)
+
+    async def resume_execution(self, execution_id: str) -> None:
+        resp = await self._client.post(f"/executions/{execution_id}/resume")
+        self._raise_for_status(resp)
+
+    async def health(self) -> dict[str, str]:
+        resp = await self._client.get("/health")
+        self._raise_for_status(resp)
+        return resp.json()
+
+    async def stats(self) -> dict[str, Any]:
+        resp = await self._client.get("/stats")
+        self._raise_for_status(resp)
+        return resp.json()
+
+    async def stream_execution(
+        self,
+        execution_id: str,
+        step_id: Optional[str] = None,
+    ) -> "AsyncIterator[dict[str, Any]]":
+        """Stream real-time LLM output chunks via SSE (async)."""
+        import json as _json
+
+        params: dict[str, str] = {}
+        if step_id:
+            params["step_id"] = step_id
+        url = f"/executions/{execution_id}/stream"
+        async with self._client.stream("GET", url, params=params, timeout=None) as resp:
+            self._raise_for_status(resp)
+            async for line in resp.aiter_lines():
+                if line.startswith("data: "):
+                    try:
+                        yield _json.loads(line[6:])
+                    except _json.JSONDecodeError:
+                        continue
 
 
 class FoundryAPIError(Exception):
