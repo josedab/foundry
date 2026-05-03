@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/engine"
@@ -938,5 +939,242 @@ func TestOpenAPISpec(t *testing.T) {
 	}
 	if len(w.Body.Bytes()) == 0 {
 		t.Fatal("expected non-empty OpenAPI spec")
+	}
+}
+
+// --- Additional middleware tests ---
+
+func TestCORSMiddleware_AllowedOrigin(t *testing.T) {
+	old := os.Getenv("FOUNDRY_CORS_ORIGINS")
+	os.Setenv("FOUNDRY_CORS_ORIGINS", "https://example.com,https://app.example.com")
+	defer os.Setenv("FOUNDRY_CORS_ORIGINS", old)
+
+	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+
+	req := httptest.NewRequest("GET", "/api/test", nil)
+	req.Header.Set("Origin", "https://example.com")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://example.com" {
+		t.Errorf("expected CORS origin header, got %q", w.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestCORSMiddleware_DisallowedOrigin(t *testing.T) {
+	old := os.Getenv("FOUNDRY_CORS_ORIGINS")
+	os.Setenv("FOUNDRY_CORS_ORIGINS", "https://example.com")
+	defer os.Setenv("FOUNDRY_CORS_ORIGINS", old)
+
+	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+
+	req := httptest.NewRequest("GET", "/api/test", nil)
+	req.Header.Set("Origin", "https://evil.com")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Error("should not set CORS header for disallowed origin")
+	}
+}
+
+func TestCORSMiddleware_Preflight(t *testing.T) {
+	old := os.Getenv("FOUNDRY_CORS_ORIGINS")
+	os.Setenv("FOUNDRY_CORS_ORIGINS", "https://example.com")
+	defer os.Setenv("FOUNDRY_CORS_ORIGINS", old)
+
+	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("should not reach handler on OPTIONS")
+	}))
+
+	req := httptest.NewRequest("OPTIONS", "/api/test", nil)
+	req.Header.Set("Origin", "https://example.com")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Errorf("expected 204 for preflight, got %d", w.Code)
+	}
+}
+
+func TestCORSMiddleware_NoOrigin(t *testing.T) {
+	old := os.Getenv("FOUNDRY_CORS_ORIGINS")
+	os.Setenv("FOUNDRY_CORS_ORIGINS", "https://example.com")
+	defer os.Setenv("FOUNDRY_CORS_ORIGINS", old)
+
+	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+
+	req := httptest.NewRequest("GET", "/api/test", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Error("should not set CORS header when no origin sent")
+	}
+}
+
+func TestRequestTimeout(t *testing.T) {
+	handler := requestTimeout(50 * time.Millisecond)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deadline, ok := r.Context().Deadline()
+		if !ok {
+			t.Error("expected deadline on context")
+		}
+		if time.Until(deadline) > 100*time.Millisecond {
+			t.Error("deadline too far in future")
+		}
+		w.WriteHeader(200)
+	}))
+
+	req := httptest.NewRequest("GET", "/test", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Errorf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestRequireJSON_ValidJSON(t *testing.T) {
+	handler := requireJSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+
+	body := bytes.NewReader([]byte(`{"key":"value"}`))
+	req := httptest.NewRequest("POST", "/test", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("expected 200, got %d", w.Code)
+	}
+}
+
+// --- REST handler error path tests ---
+
+func TestRunWorkflow_WrongContentType(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var wfResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&wfResp)
+	wfID := wfResp["id"].(string)
+
+	// Send wrong content type
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/workflows/"+wfID+"/run",
+		bytes.NewReader([]byte("not json")))
+	req.Header.Set("Content-Type", "text/plain")
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("expected 415 for wrong content type, got %d", w.Code)
+	}
+}
+
+func TestRunWorkflow_InvalidWorkflowID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/not-a-uuid/execute", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest && w.Code != http.StatusNotFound {
+		t.Errorf("expected 400 or 404 for invalid workflow ID, got %d", w.Code)
+	}
+}
+
+func TestGetWorkflow_MalformedUUID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/not-valid", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for malformed UUID, got %d", w.Code)
+	}
+}
+
+func TestListWorkflows_Pagination(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	// Create a workflow first
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("setup failed: %d", w.Code)
+	}
+
+	// List with pagination params - verify request is accepted
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/workflows?limit=10&offset=0", nil)
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestGetExecution_MalformedUUID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/not-valid", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for malformed UUID, got %d", w.Code)
+	}
+}
+
+func TestCancelExecution_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/00000000-0000-0000-0000-000000000001/cancel", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound && w.Code != http.StatusInternalServerError {
+		t.Errorf("expected 404 or 500, got %d", w.Code)
+	}
+}
+
+func TestWriteJSON(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeJSON(w, 200, map[string]string{"key": "value"})
+
+	if w.Code != 200 {
+		t.Errorf("expected 200, got %d", w.Code)
+	}
+	if w.Header().Get("Content-Type") != "application/json" {
+		t.Error("expected application/json content type")
+	}
+}
+
+func TestWriteError(t *testing.T) {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/test", nil)
+	writeError(w, req, 500, "internal error")
+
+	if w.Code != 500 {
+		t.Errorf("expected 500, got %d", w.Code)
+	}
+	var result map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&result)
+	if result["error"] != "internal error" {
+		t.Errorf("expected error message, got %v", result["error"])
 	}
 }
