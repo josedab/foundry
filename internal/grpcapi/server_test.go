@@ -539,3 +539,172 @@ func TestHealth_Result(t *testing.T) {
 		t.Errorf("expected db=connected, got %s", result["db"])
 	}
 }
+
+func TestForceStop(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	grpcServer := grpc.NewServer()
+	s := &Server{logger: logger, server: grpcServer}
+	// Should not panic
+	s.ForceStop()
+}
+
+func TestAuthInterceptor_WithAPIKeyEnv(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "test-secret-key")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "ok", nil
+	}
+
+	// Valid key
+	md := metadata.New(map[string]string{"authorization": "Bearer test-secret-key"})
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+	resp, err := s.authInterceptor(ctx, nil, &grpc.UnaryServerInfo{}, handler)
+	if err != nil {
+		t.Fatalf("valid key should pass: %v", err)
+	}
+	if resp != "ok" {
+		t.Errorf("expected ok, got %v", resp)
+	}
+
+	// Invalid key
+	md = metadata.New(map[string]string{"authorization": "Bearer wrong-key"})
+	ctx = metadata.NewIncomingContext(context.Background(), md)
+	_, err = s.authInterceptor(ctx, nil, &grpc.UnaryServerInfo{}, handler)
+	if err == nil {
+		t.Error("expected error for invalid key")
+	}
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unauthenticated {
+		t.Errorf("expected Unauthenticated, got %v", err)
+	}
+
+	// Missing authorization header
+	md = metadata.New(map[string]string{})
+	ctx = metadata.NewIncomingContext(context.Background(), md)
+	_, err = s.authInterceptor(ctx, nil, &grpc.UnaryServerInfo{}, handler)
+	if err == nil {
+		t.Error("expected error for missing auth")
+	}
+
+	// Missing metadata entirely
+	_, err = s.authInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, handler)
+	if err == nil {
+		t.Error("expected error for missing metadata")
+	}
+}
+
+func TestStreamAuthInterceptor_WithAPIKeyEnv(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "test-secret-key")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test/Stream"}
+
+	// No API key set - should pass through
+	os.Setenv("FOUNDRY_API_KEY", "")
+	handler := func(srv interface{}, stream grpc.ServerStream) error { return nil }
+	err := s.streamAuthInterceptor(nil, nil, info, handler)
+	if err != nil {
+		t.Fatalf("should pass without API key env: %v", err)
+	}
+
+	// With API key - missing metadata
+	os.Setenv("FOUNDRY_API_KEY", "test-key")
+	err = s.streamAuthInterceptor(nil, &mockServerStream{ctx: context.Background()}, info, handler)
+	if err == nil {
+		t.Error("expected error for missing metadata")
+	}
+}
+
+func TestServe_InvalidPort(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	eventBus := events.NewBus(256)
+	s := NewServer(nil, eventBus, logger)
+
+	// Use port -1 which should fail to listen
+	err := s.Serve(-1)
+	if err == nil {
+		t.Error("expected error for invalid port")
+		s.ForceStop()
+	}
+}
+
+func TestStreamExecution_ContextCancel(t *testing.T) {
+	ts := newTestServer()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{
+		eventBus: ts.eventBus,
+		logger:   logger,
+		server:   grpc.NewServer(),
+	}
+
+	execID := "exec-cancel-test"
+	ctx, cancel := context.WithCancel(context.Background())
+
+	done := make(chan error, 1)
+	go func() {
+		done <- s.StreamExecution(ctx, execID, func(event *ExecutionEvent) error {
+			return nil
+		})
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	err := <-done
+	if err != nil {
+		t.Fatalf("expected nil error on context cancel, got %v", err)
+	}
+}
+
+func TestWorkflowResponse_JSON(t *testing.T) {
+	resp := &WorkflowResponse{
+		ID:         "wf-1",
+		Name:       "test",
+		Version:    "1.0",
+		CostBudget: 5.0,
+	}
+	data, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded WorkflowResponse
+	json.Unmarshal(data, &decoded)
+	if decoded.ID != "wf-1" || decoded.CostBudget != 5.0 {
+		t.Error("JSON round-trip failed")
+	}
+}
+
+func TestExecutionResponse_JSON(t *testing.T) {
+	resp := &ExecutionResponse{
+		ID:         "exec-1",
+		WorkflowID: "wf-1",
+		Status:     "running",
+		TotalCost:  0.05,
+	}
+	data, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 {
+		t.Error("expected non-empty JSON")
+	}
+}
+
+// mockServerStream implements grpc.ServerStream for testing
+type mockServerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (m *mockServerStream) Context() context.Context {
+	return m.ctx
+}
