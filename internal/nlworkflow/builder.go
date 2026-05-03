@@ -64,6 +64,18 @@ func validateWorkflowSteps(wf *workflowDef) error {
 	return nil
 }
 
+// Pre-compiled regex patterns to avoid repeated compilation.
+var (
+	workflowNamePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?:workflow|pipeline|process)\s+(?:for|to)\s+(\w[\w\s]{2,30})`),
+		regexp.MustCompile(`(?:build|create|make)\s+(?:a\s+)?(\w[\w\s]{2,30})`),
+	}
+	stepSeparatorPattern = regexp.MustCompile(`(?:,?\s+then\s+|,?\s+and then\s+|,?\s+next\s+|,?\s+after that\s+|\.\s+|\d+\.\s+)`)
+	modelPattern         = regexp.MustCompile(`(?:using|with)\s+(gpt-[\w-]+|claude[\w-]*|gemini[\w-]*)`)
+	quotePattern         = regexp.MustCompile(`"([^"]+)"`)
+	budgetPattern        = regexp.MustCompile(`\$(\d+(?:\.\d+)?)`)
+)
+
 // Builder converts natural language descriptions into Foundry workflows.
 type Builder struct {
 	llmEnabled bool
@@ -183,12 +195,7 @@ func (b *Builder) buildWithPatterns(description string) (*BuildResult, error) {
 
 // extractWorkflowName derives a name from the description.
 func extractWorkflowName(desc string) string {
-	// Look for "workflow for X" or "pipeline for X"
-	for _, pattern := range []string{
-		`(?:workflow|pipeline|process)\s+(?:for|to)\s+(\w[\w\s]{2,30})`,
-		`(?:build|create|make)\s+(?:a\s+)?(\w[\w\s]{2,30})`,
-	} {
-		re := regexp.MustCompile(pattern)
+	for _, re := range workflowNamePatterns {
 		if m := re.FindStringSubmatch(desc); len(m) > 1 {
 			name := strings.TrimSpace(m[1])
 			name = strings.ReplaceAll(name, " ", "-")
@@ -212,8 +219,7 @@ func extractSteps(desc string) []stepDef {
 	var steps []stepDef
 
 	// Pattern: "then" / "and then" / "next" / "after that" / numbered steps
-	separators := regexp.MustCompile(`(?:,?\s+then\s+|,?\s+and then\s+|,?\s+next\s+|,?\s+after that\s+|\.\s+|\d+\.\s+)`)
-	parts := separators.Split(desc, -1)
+	parts := stepSeparatorPattern.Split(desc, -1)
 
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
@@ -307,14 +313,12 @@ func extractConfig(text string) map[string]interface{} {
 	config := make(map[string]interface{})
 
 	// Model references
-	modelRe := regexp.MustCompile(`(?:using|with)\s+(gpt-[\w-]+|claude[\w-]*|gemini[\w-]*)`)
-	if m := modelRe.FindStringSubmatch(text); len(m) > 1 {
+	if m := modelPattern.FindStringSubmatch(text); len(m) > 1 {
 		config["model"] = m[1]
 	}
 
 	// Extract quoted strings as prompts
-	quoteRe := regexp.MustCompile(`"([^"]+)"`)
-	if m := quoteRe.FindStringSubmatch(text); len(m) > 1 {
+	if m := quotePattern.FindStringSubmatch(text); len(m) > 1 {
 		config["prompt"] = m[1]
 	}
 
@@ -323,8 +327,7 @@ func extractConfig(text string) map[string]interface{} {
 
 // extractBudget looks for cost/budget mentions.
 func extractBudget(text string) float64 {
-	re := regexp.MustCompile(`\$(\d+(?:\.\d+)?)`)
-	if m := re.FindStringSubmatch(text); len(m) > 1 {
+	if m := budgetPattern.FindStringSubmatch(text); len(m) > 1 {
 		var v float64
 		fmt.Sscanf(m[1], "%f", &v)
 		return v
