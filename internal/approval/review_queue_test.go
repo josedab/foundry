@@ -144,6 +144,185 @@ func TestReviewQueue_Priority(t *testing.T) {
 	}
 }
 
+func TestProcessEscalations_SLABreach(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	sla := SLAConfig{
+		WarningThreshold:  1 * time.Millisecond,
+		CriticalThreshold: 2 * time.Millisecond,
+		AutoEscalateAfter: 3 * time.Millisecond,
+		AutoRejectAfter:   5 * time.Millisecond,
+	}
+	rq := NewReviewQueue(base, sla, slog.Default())
+	ctx := context.Background()
+
+	_ = base.Submit(ctx, &ApprovalRequest{ID: "r1", ExecutionID: "e1", StepID: "s1"})
+	time.Sleep(10 * time.Millisecond)
+
+	count := rq.ProcessEscalations(ctx)
+	if count != 1 {
+		t.Fatalf("expected 1 escalation/rejection, got %d", count)
+	}
+
+	// After auto-reject, should not appear in pending
+	pending := base.ListPending(ctx)
+	for _, p := range pending {
+		if p.ID == "r1" && p.Status == StatusPending {
+			t.Fatal("r1 should no longer be pending after auto-reject")
+		}
+	}
+}
+
+func TestProcessEscalations_AutoEscalate(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	sla := SLAConfig{
+		WarningThreshold:  1 * time.Millisecond,
+		CriticalThreshold: 2 * time.Millisecond,
+		AutoEscalateAfter: 3 * time.Millisecond,
+		AutoRejectAfter:   1 * time.Hour, // far future
+	}
+	rq := NewReviewQueue(base, sla, slog.Default())
+	ctx := context.Background()
+
+	_ = base.Submit(ctx, &ApprovalRequest{ID: "r1", ExecutionID: "e1", StepID: "s1"})
+	time.Sleep(10 * time.Millisecond)
+
+	count := rq.ProcessEscalations(ctx)
+	if count != 1 {
+		t.Fatalf("expected 1 escalation, got %d", count)
+	}
+}
+
+func TestProcessEscalations_NoBreach(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	sla := SLAConfig{
+		WarningThreshold:  1 * time.Hour,
+		CriticalThreshold: 2 * time.Hour,
+		AutoEscalateAfter: 3 * time.Hour,
+		AutoRejectAfter:   24 * time.Hour,
+	}
+	rq := NewReviewQueue(base, sla, slog.Default())
+	ctx := context.Background()
+
+	_ = base.Submit(ctx, &ApprovalRequest{ID: "r1", ExecutionID: "e1", StepID: "s1"})
+
+	count := rq.ProcessEscalations(ctx)
+	if count != 0 {
+		t.Fatalf("expected 0 escalations, got %d", count)
+	}
+}
+
+func TestProcessEscalations_EmptyQueue(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	rq := NewReviewQueue(base, DefaultSLAConfig(), slog.Default())
+
+	count := rq.ProcessEscalations(context.Background())
+	if count != 0 {
+		t.Fatalf("expected 0 for empty queue, got %d", count)
+	}
+}
+
+func TestStartSLAMonitor_ContextCancel(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	rq := NewReviewQueue(base, DefaultSLAConfig(), slog.Default())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	rq.StartSLAMonitor(ctx, 10*time.Millisecond)
+
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	// Verify no panic and goroutine exits cleanly
+}
+
+func TestStartSLAMonitor_DefaultInterval(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	rq := NewReviewQueue(base, DefaultSLAConfig(), slog.Default())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rq.StartSLAMonitor(ctx, 0) // should default to 1 minute
+	// Just verifies no panic with zero interval
+}
+
+func TestStartSLAMonitor_ProcessesStalePending(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	sla := SLAConfig{
+		WarningThreshold:  1 * time.Millisecond,
+		CriticalThreshold: 2 * time.Millisecond,
+		AutoEscalateAfter: 3 * time.Millisecond,
+		AutoRejectAfter:   5 * time.Millisecond,
+	}
+	rq := NewReviewQueue(base, sla, slog.Default())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_ = base.Submit(ctx, &ApprovalRequest{ID: "stale1", ExecutionID: "e1", StepID: "s1"})
+
+	rq.StartSLAMonitor(ctx, 10*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	// The monitor should have processed escalations
+}
+
+func TestEscalationChain_Levels(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	rq := NewReviewQueue(base, DefaultSLAConfig(), slog.Default())
+
+	// Single-level chain
+	err := rq.AddEscalationChain(&EscalationChain{
+		Name: "single",
+		Steps: []EscalationStep{
+			{Level: 1, Assignees: []string{"on-call"}, Timeout: 15 * time.Minute},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Multi-level chain
+	err = rq.AddEscalationChain(&EscalationChain{
+		Name: "multi",
+		Steps: []EscalationStep{
+			{Level: 1, Assignees: []string{"dev"}, Timeout: 15 * time.Minute},
+			{Level: 2, Assignees: []string{"lead"}, Timeout: 30 * time.Minute},
+			{Level: 3, Assignees: []string{"vp"}, Timeout: 1 * time.Hour},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Missing name
+	err = rq.AddEscalationChain(&EscalationChain{
+		Steps: []EscalationStep{{Level: 1, Assignees: []string{"x"}}},
+	})
+	if err == nil {
+		t.Fatal("expected error for missing chain name")
+	}
+}
+
+func TestQuietHours_Suppression(t *testing.T) {
+	base := NewApprovalQueue(nil, slog.Default())
+	rq := NewReviewQueue(base, DefaultSLAConfig(), slog.Default())
+
+	// Set quiet hours to cover 0-24 (always quiet)
+	rq.SetQuietHours(QuietHoursConfig{
+		Enabled:   true,
+		StartHour: 0,
+		EndHour:   0, // wraps midnight: always quiet
+		Timezone:  "UTC",
+	})
+
+	if !rq.IsQuietHours() {
+		t.Error("expected quiet hours with 0-0 (wraps midnight = always)")
+	}
+
+	// Disabled
+	rq.SetQuietHours(QuietHoursConfig{Enabled: false})
+	if rq.IsQuietHours() {
+		t.Error("expected not quiet when disabled")
+	}
+}
+
 func TestTeamsNotifier(t *testing.T) {
 	tn := NewTeamsNotifier("", slog.Default())
 	err := tn.Notify(context.Background(), &ApprovalRequest{}, "test")
