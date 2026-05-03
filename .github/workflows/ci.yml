@@ -85,6 +85,20 @@ jobs:
       - name: Run govulncheck
         run: govulncheck ./...
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run gosec
+        uses: securego/gosec@master
+        with:
+          args: ./...
+
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -103,6 +117,34 @@ jobs:
       - name: Build website
         run: npm run build
         working-directory: website
+
+  test-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: foundry
+          POSTGRES_PASSWORD: foundry
+          POSTGRES_DB: foundry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U foundry"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run integration tests
+        run: make test-integration
+        env:
+          DATABASE_URL: postgres://foundry:foundry@localhost:5432/foundry_test?sslmode=disable
 
   sdk-python:
     runs-on: ubuntu-latest
