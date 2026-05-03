@@ -154,10 +154,18 @@ func (r *Registry) Deploy(ctx context.Context, templateID, outputPath string) er
 		outputPath = filepath.Join(r.localDir, t.Name+".yaml")
 	}
 
-	// Prevent path traversal: ensure the cleaned path doesn't escape via ..
+	// Prevent path traversal: resolve symlinks, then ensure the cleaned path doesn't escape via ..
 	cleanPath := filepath.Clean(outputPath)
 	if strings.Contains(cleanPath, "..") {
 		return fmt.Errorf("output path must not contain path traversal")
+	}
+
+	resolvedPath, err := filepath.EvalSymlinks(filepath.Dir(cleanPath))
+	if err == nil {
+		resolvedPath = filepath.Join(resolvedPath, filepath.Base(cleanPath))
+		if strings.Contains(resolvedPath, "..") {
+			return fmt.Errorf("output path must not contain path traversal after symlink resolution")
+		}
 	}
 
 	// Ensure directory exists
