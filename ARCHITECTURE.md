@@ -57,7 +57,7 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
 | **routing** | `internal/routing/` | Model routing and load balancing |
 | **memory** | `internal/memory/` | Execution memory and context management |
 | **observability** | `internal/observability/` | Prometheus metric definitions |
-| **telemetry** | `internal/telemetry/` | OpenTelemetry setup (OTLP exporter) |
+| **telemetry** | `internal/telemetry/` | OpenTelemetry tracing (OTLP gRPC exporter; disabled when `FOUNDRY_OTLP_ENDPOINT` is unset) |
 | **sdk** | `pkg/sdk/` | Go client library and workflow builder |
 
 ## Built-in LLM Handlers
@@ -207,9 +207,9 @@ Workers are organized into latency-class pools:
 
 | Pool | Default Size | Use Case |
 |------|-------------|----------|
-| `inference` | 2 | LLM API calls (high latency, IO-bound) |
-| `io` | 4 | External API calls, file operations |
-| `cpu` | 2 | Data transformation, merging, evaluation |
+| `inference` | 2 | LLM API calls (high latency, IO-bound) — also used by `agent_loop`, `ensemble` |
+| `io` | 4 | External API calls, file operations — also used by `workflow`, `memory` |
+| `cpu` | 2 | Data transformation, merging, evaluation — also used by `eval` |
 | `human_approval` | 1 | Human-in-the-loop gates |
 | `default` | 2 | Fallback for unrecognized step types |
 
