@@ -316,7 +316,11 @@ func (q *ApprovalQueue) sendSlackNotification(ctx context.Context, req *Approval
 			emoji, strings.ToUpper(eventType), req.StepID, req.ExecutionID, req.CostSoFar),
 	}
 
-	data, _ := json.Marshal(payload)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		q.logger.Warn("failed to marshal slack notification payload", slog.String("error", err.Error()))
+		return
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, q.notifications.SlackWebhookURL, strings.NewReader(string(data)))
 	if err != nil {
 		q.logger.Warn("slack notification request creation failed", slog.String("error", err.Error()))
@@ -341,7 +345,11 @@ func (q *ApprovalQueue) sendWebhookNotification(ctx context.Context, req *Approv
 		"timestamp":    time.Now().UTC(),
 	}
 
-	data, _ := json.Marshal(payload)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		q.logger.Warn("failed to marshal webhook notification payload", slog.String("error", err.Error()))
+		return
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, q.notifications.WebhookURL, strings.NewReader(string(data)))
 	if err != nil {
 		q.logger.Warn("webhook notification request creation failed", slog.String("error", err.Error()))
