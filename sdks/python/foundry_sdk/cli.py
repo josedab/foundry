@@ -176,5 +176,100 @@ def health(ctx: click.Context) -> None:
         client.close()
 
 
+@cli.command()
+@click.argument("file", type=click.Path(exists=True))
+def validate(file: str) -> None:
+    """Validate a workflow YAML file without deploying."""
+    try:
+        with open(file) as f:
+            content = f.read()
+        data = yaml.safe_load(content)
+        errors = []
+        if not isinstance(data, dict):
+            errors.append("Root must be a YAML mapping")
+        else:
+            if not data.get("name"):
+                errors.append("Missing required field: name")
+            if not data.get("steps"):
+                errors.append("Missing required field: steps")
+            elif isinstance(data["steps"], list):
+                seen_ids = set()
+                for i, step in enumerate(data["steps"]):
+                    if not isinstance(step, dict):
+                        errors.append(f"Step {i}: must be a mapping")
+                        continue
+                    step_id = step.get("id", "")
+                    if not step_id:
+                        errors.append(f"Step {i}: missing 'id'")
+                    elif step_id in seen_ids:
+                        errors.append(f"Step {i}: duplicate id '{step_id}'")
+                    seen_ids.add(step_id)
+                    if not step.get("handler"):
+                        errors.append(f"Step '{step_id}': missing 'handler'")
+                    for dep in step.get("dependencies", []):
+                        if dep not in seen_ids:
+                            errors.append(f"Step '{step_id}': dependency '{dep}' not defined before this step")
+        if errors:
+            click.echo("✗ Validation failed:")
+            for err in errors:
+                click.echo(f"  - {err}")
+            sys.exit(1)
+        else:
+            click.echo(f"✓ Valid workflow: {data.get('name', 'unnamed')} ({len(data.get('steps', []))} steps)")
+    except yaml.YAMLError as e:
+        click.echo(f"✗ Invalid YAML: {e}", err=True)
+        sys.exit(1)
+
+
+@cli.command()
+@click.argument("execution_id")
+@click.pass_context
+def cancel(ctx: click.Context, execution_id: str) -> None:
+    """Cancel a running execution."""
+    client = _get_client(ctx)
+    try:
+        client.cancel_execution(execution_id)
+        click.echo(f"✓ Cancelled execution: {execution_id}")
+    except FoundryAPIError as e:
+        click.echo(f"✗ Error: {e.message}", err=True)
+        sys.exit(1)
+    finally:
+        client.close()
+
+
+@cli.command()
+@click.argument("workflow_id")
+@click.option("--limit", default=10, help="Number of executions to analyze")
+@click.pass_context
+def cost(ctx: click.Context, workflow_id: str, limit: int) -> None:
+    """Show cost analysis for a workflow's recent executions."""
+    client = _get_client(ctx)
+    try:
+        executions = client.list_executions(workflow_id=workflow_id, limit=limit)
+        if not executions:
+            click.echo("No executions found.")
+            return
+        total = sum(e.total_cost for e in executions)
+        avg = total / len(executions) if executions else 0
+        click.echo(f"Cost Analysis for Workflow: {workflow_id}")
+        click.echo(f"  Executions analyzed: {len(executions)}")
+        click.echo(f"  Total cost:          ${total:.4f}")
+        click.echo(f"  Average cost:        ${avg:.4f}")
+        click.echo(f"  Min cost:            ${min(e.total_cost for e in executions):.4f}")
+        click.echo(f"  Max cost:            ${max(e.total_cost for e in executions):.4f}")
+    except FoundryAPIError as e:
+        click.echo(f"✗ Error: {e.message}", err=True)
+        sys.exit(1)
+    finally:
+        client.close()
+
+
+@cli.command()
+def version() -> None:
+    """Show SDK version."""
+    from foundry_sdk import __version__
+    click.echo(f"Foundry SDK v{__version__}")
+
+
 if __name__ == "__main__":
     cli()
