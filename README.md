@@ -3,9 +3,6 @@
 
 # Foundry
 
-<!-- TODO: Record an asciinema demo and replace this placeholder link -->
-> 🎬 **[See it in action](https://asciinema.org/a/placeholder)** — deploy a workflow, run it, and watch real-time events in 30 seconds.
-
 **AI-native open-source workflow orchestration engine** — a Temporal challenger built for the agentic era.
 
 Foundry introduces **declarative capability graphs** — a fundamentally different programming model that enables latency-aware scheduling, cost-budget enforcement, and first-class agent primitives (model calls, tool invocations, human-in-the-loop gates).
@@ -29,7 +26,9 @@ Foundry introduces **declarative capability graphs** — a fundamentally differe
 # Install directly (no clone required)
 go install github.com/foundry-ai/foundry/cmd/foundry@latest
 
-# Or build from source
+# Or build from source (one-command bootstrap)
+make setup   # copies .env, installs git hooks, and builds
+# or manually:
 make build
 
 # Check version
