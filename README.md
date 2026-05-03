@@ -260,7 +260,67 @@ See each SDK's README for detailed usage and examples.
 | `POST` | `/api/v1/executions/{id}/resume` | Resume execution |
 | `GET` | `/api/v1/health` | Health check |
 | `GET` | `/api/v1/stats` | Worker pool stats |
+| `POST` | `/api/v1/executions/{id}/rerun` | Re-run a completed/failed execution |
+| `GET` | `/api/v1/executions/{id}/events` | SSE stream of real-time execution events |
+| `GET` | `/api/v1/executions/{id}/timeline` | Execution timeline (time-travel debugging) |
+| `GET` | `/api/v1/executions/{id}/cost-breakdown` | Per-step cost breakdown |
+| `GET` | `/api/v1/schedules` | List schedules |
+| `GET` | `/api/v1/schedules/{id}` | Get schedule by ID |
+| `GET` | `/api/docs` | OpenAPI specification |
+| `GET` | `/dashboard` | Embedded web dashboard |
 | `GET` | `/metrics` | Prometheus metrics |
+
+### SSE Event Streaming
+
+The `/api/v1/executions/{id}/events` endpoint streams real-time execution events using [Server-Sent Events (SSE)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events).
+
+**Connection:**
+
+```bash
+curl -N http://localhost:8080/api/v1/executions/<EXEC_ID>/events
+```
+
+**Wire format:**
+
+```
+event: step.started
+data: {"id":"...","type":"step.started","execution_id":"...","step_id":"classify","timestamp":"2025-01-15T10:31:01Z"}
+
+event: step.completed
+data: {"id":"...","type":"step.completed","execution_id":"...","step_id":"classify","cost_usd":0.002,"timestamp":"2025-01-15T10:31:02Z"}
+
+event: execution.completed
+data: {"id":"...","type":"execution.completed","execution_id":"...","timestamp":"2025-01-15T10:31:05Z"}
+```
+
+**Event types:**
+
+| Event | Description |
+|-------|-------------|
+| `step.started` | A step began executing |
+| `step.completed` | A step finished successfully |
+| `step.failed` | A step failed (after retries) |
+| `step.suspended` | A step was suspended (e.g., budget exceeded) |
+| `execution.started` | Execution began |
+| `execution.completed` | All steps completed successfully |
+| `execution.failed` | Execution failed |
+| `execution.suspended` | Execution suspended |
+| `execution.cancelled` | Execution was cancelled |
+| `cost.update` | Running cost total updated |
+
+**Data fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Unique event ID |
+| `type` | string | Event type (see table above) |
+| `execution_id` | string | Execution UUID |
+| `step_id` | string | Step ID (omitted for execution-level events) |
+| `data` | object | Optional payload with event-specific details |
+| `cost_usd` | number | Cost incurred (present on cost-related events) |
+| `timestamp` | string | ISO 8601 timestamp |
+
+> **Note:** SSE connections are limited to 30 minutes. The stream closes automatically when the execution reaches a terminal state.
 
 ### Error Responses
 
