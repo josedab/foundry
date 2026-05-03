@@ -185,6 +185,23 @@ func main() {
 
 > See [`examples/sdk/main.go`](examples/sdk/main.go) for a complete runnable example with error handling.
 
+### Example Workflows
+
+The [`examples/`](examples/) directory contains ready-to-use YAML workflow definitions:
+
+| File | Description |
+|------|-------------|
+| [`simple-inference.yaml`](examples/simple-inference.yaml) | Minimal single-step LLM inference — good starting point |
+| [`code-review.yaml`](examples/code-review.yaml) | AI-powered code review pipeline with parallel security & quality analysis and human approval gate |
+| [`customer-support.yaml`](examples/customer-support.yaml) | Support ticket classification, knowledge base lookup, draft response, and escalation |
+| [`human-approval.yaml`](examples/human-approval.yaml) | Content generation with mandatory human editorial review before publishing |
+
+Deploy any example with:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/workflows -d @examples/simple-inference.yaml
+```
+
 ### Client Options
 
 ```go
@@ -445,6 +462,15 @@ All configuration is via environment variables:
 | `FOUNDRY_API_KEY` | _(unset)_ | API key for Bearer token authentication |
 | `FOUNDRY_CORS_ORIGINS` | _(unset)_ | Comma-separated allowed CORS origins |
 | `FOUNDRY_OTLP_ENDPOINT` | _(unset)_ | OpenTelemetry collector endpoint |
+| `OPENAI_API_KEY` | _(unset)_ | OpenAI API key (enables `openai.chat` handler) |
+| `OPENAI_BASE_URL` | _(unset)_ | Custom OpenAI-compatible API base URL |
+| `ANTHROPIC_API_KEY` | _(unset)_ | Anthropic API key (enables `anthropic.chat` handler) |
+| `ANTHROPIC_BASE_URL` | _(unset)_ | Custom Anthropic API base URL |
+| `GOOGLE_API_KEY` | _(unset)_ | Google AI API key (enables `google.chat` handler) |
+| `GOOGLE_BASE_URL` | _(unset)_ | Custom Google AI API base URL |
+| `OLLAMA_BASE_URL` | _(unset)_ | Ollama API base URL (e.g., `http://localhost:11434`) |
+
+> **Note:** At least one LLM provider API key is required for inference steps. See `.env.example` for a full template.
 
 ## Observability
 
@@ -459,18 +485,39 @@ All configuration is via environment variables:
 foundry/
 ├── cmd/foundry/          # Server entrypoint
 ├── internal/
-│   ├── api/              # REST API handlers
+│   ├── api/              # REST API handlers & middleware
+│   ├── approval/         # Human-in-the-loop approval flows
+│   ├── audit/            # Audit logging
+│   ├── checkpoint/       # Execution checkpoint & replay
 │   ├── config/           # Configuration loading
 │   ├── cost/             # Cost tracking & budget enforcement
 │   ├── dag/              # DAG engine (cycle detection, dependency resolution)
+│   ├── dashboard/        # Embedded web dashboard (SPA)
+│   ├── distributed/      # Distributed execution support
 │   ├── engine/           # Scheduler & executor
+│   ├── ensemble/         # Ensemble model orchestration
+│   ├── events/           # Event system (pub/sub)
+│   ├── federation/       # Federated workflow execution
+│   ├── guardrails/       # Input/output guardrails
+│   ├── llm/              # Built-in LLM providers (OpenAI, Anthropic, Google, Ollama)
+│   ├── marketplace/      # Workflow marketplace
+│   ├── memory/           # Execution memory / context management
 │   ├── model/            # Domain types (workflow, execution, step)
+│   ├── namespace/        # Multi-tenant namespace isolation
 │   ├── observability/    # Prometheus metrics
 │   ├── parser/           # YAML workflow parser & validator
+│   ├── plugin/           # Plugin system
+│   ├── routing/          # Model routing & load balancing
+│   ├── schedule/         # Cron-like workflow scheduling
+│   ├── secrets/          # Secrets management
 │   ├── store/            # SQLite & PostgreSQL backends
 │   ├── telemetry/        # OpenTelemetry setup
 │   └── worker/           # Worker pool management
 ├── pkg/sdk/              # Go SDK (client + workflow builder)
+├── sdks/
+│   ├── python/           # Python SDK & CLI
+│   └── typescript/       # TypeScript/JavaScript SDK
+├── examples/             # Example workflow YAML files
 ├── Dockerfile
 ├── docker-compose.yml
 ├── Makefile
