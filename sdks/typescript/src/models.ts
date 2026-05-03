@@ -100,3 +100,20 @@ export interface ErrorResponse {
   code: string;
   request_id?: string;
 }
+
+export type StreamChunkType = "token" | "done" | "error" | "metadata";
+
+export interface StreamChunk {
+  id: string;
+  execution_id: string;
+  step_id: string;
+  type: StreamChunkType;
+  content: string;
+  model?: string;
+  provider?: string;
+  token_index: number;
+  finish_reason?: string;
+  cost_usd?: number;
+  metadata?: unknown;
+  timestamp: string;
+}
