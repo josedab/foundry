@@ -23,6 +23,104 @@ class RetryPolicy:
 
 
 @dataclass
+class ToolParameter:
+    """JSON Schema parameter for a tool."""
+    name: str = ""
+    type: str = "string"
+    description: str = ""
+    required: bool = False
+    enum: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"type": self.type}
+        if self.description:
+            d["description"] = self.description
+        if self.enum:
+            d["enum"] = self.enum
+        return d
+
+
+@dataclass
+class Tool:
+    """A function/tool that can be called by an LLM."""
+    name: str
+    description: str = ""
+    parameters: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "parameters": self.parameters,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Tool:
+        return cls(
+            name=data.get("name", ""),
+            description=data.get("description", ""),
+            parameters=data.get("parameters", {}),
+        )
+
+    @classmethod
+    def from_function(cls, name: str, description: str, **params: ToolParameter) -> Tool:
+        """Create a tool from a name, description, and keyword parameters."""
+        properties = {}
+        required = []
+        for pname, param in params.items():
+            properties[pname] = param.to_dict()
+            if param.required:
+                required.append(pname)
+        schema: dict[str, Any] = {
+            "type": "object",
+            "properties": properties,
+        }
+        if required:
+            schema["required"] = required
+        return cls(name=name, description=description, parameters=schema)
+
+
+@dataclass
+class ToolCall:
+    """A tool invocation requested by an LLM."""
+    id: str = ""
+    name: str = ""
+    arguments: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ToolCall:
+        args = data.get("arguments", {})
+        if isinstance(args, str):
+            import json
+            try:
+                args = json.loads(args)
+            except (json.JSONDecodeError, TypeError):
+                args = {"raw": args}
+        return cls(
+            id=data.get("id", ""),
+            name=data.get("name", ""),
+            arguments=args,
+        )
+
+
+@dataclass
+class ToolResult:
+    """Result of executing a tool call."""
+    tool_call_id: str = ""
+    content: str = ""
+    is_error: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
+            "tool_call_id": self.tool_call_id,
+            "content": self.content,
+        }
+        if self.is_error:
+            d["is_error"] = True
+        return d
+
+
+@dataclass
 class Step:
     id: str
     name: str
@@ -111,9 +209,11 @@ class StepExecution:
     error_message: str = ""
     started_at: str = ""
     completed_at: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> StepExecution:
+        tool_calls = [ToolCall.from_dict(tc) for tc in data.get("tool_calls", [])]
         return cls(
             id=data.get("id", ""),
             execution_id=data.get("execution_id", ""),
@@ -126,6 +226,7 @@ class StepExecution:
             error_message=data.get("error_message", ""),
             started_at=data.get("started_at", ""),
             completed_at=data.get("completed_at", ""),
+            tool_calls=tool_calls,
         )
 
 
@@ -147,6 +248,19 @@ class Execution:
     @property
     def is_terminal(self) -> bool:
         return self.status in ("completed", "failed", "cancelled")
+
+    @property
+    def duration_seconds(self) -> Optional[float]:
+        """Calculate execution duration if both timestamps are present."""
+        if not self.started_at or not self.completed_at:
+            return None
+        from datetime import datetime
+        try:
+            start = datetime.fromisoformat(self.started_at.replace("Z", "+00:00"))
+            end = datetime.fromisoformat(self.completed_at.replace("Z", "+00:00"))
+            return (end - start).total_seconds()
+        except (ValueError, TypeError):
+            return None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Execution:
