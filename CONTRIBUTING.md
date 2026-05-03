@@ -89,6 +89,7 @@ Run `make help` for a quick reference. The full list:
 | `make check` | Run `fmt`, `lint`, and `test` in sequence |
 | `make run` | Build and run the Foundry server (auto-loads `.env` if present) |
 | `make dev` | Run with hot-reload via `air` (auto-loads `.env` if present) |
+| `make docker-dev` | Start PostgreSQL via Docker and run Foundry with hot-reload (no local Go needed) |
 | `make clean` | Remove build artifacts, coverage files, and dev database |
 | `make seed` | Seed example workflows into a running server |
 | `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
