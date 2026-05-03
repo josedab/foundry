@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"sync"
 
 	"github.com/foundry-ai/foundry/internal/model"
@@ -74,18 +75,23 @@ func (pm *PoolManager) Stop() {
 	}
 }
 
-// Submit submits a task to the appropriate pool.
-func (pm *PoolManager) Submit(latencyClass string, task *Task) error {
+// Submit submits a task to the appropriate pool. It blocks until the task is
+// enqueued or the context is cancelled, providing backpressure to callers.
+func (pm *PoolManager) Submit(ctx context.Context, latencyClass string, task *Task) error {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	pool, ok := pm.pools[latencyClass]
 	if !ok {
 		pool = pm.pools["default"]
 		if pool == nil {
-			// Use first available pool as fallback
-			for _, p := range pm.pools {
-				pool = p
-				break
+			// Use first available pool as fallback (deterministic order)
+			names := make([]string, 0, len(pm.pools))
+			for name := range pm.pools {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			if len(names) > 0 {
+				pool = pm.pools[names[0]]
 			}
 		}
 	}
@@ -95,8 +101,8 @@ func (pm *PoolManager) Submit(latencyClass string, task *Task) error {
 	select {
 	case pool.queue <- task:
 		return nil
-	default:
-		return fmt.Errorf("worker pool %q is full (capacity: %d)", pool.Name, cap(pool.queue))
+	case <-ctx.Done():
+		return fmt.Errorf("context cancelled while waiting for pool %q: %w", pool.Name, ctx.Err())
 	}
 }
 

@@ -204,7 +204,7 @@ go func() {
 								return executor.Execute(taskCtx, e, t.Step, se)
 							},
 						}
-						if err := pools.Submit(class, task); err != nil {
+						if err := pools.Submit(tickDeadline, class, task); err != nil {
 							logger.Warn("tick: failed to submit step",
 								slog.String("step_id", step.ID),
 								slog.String("class", class),

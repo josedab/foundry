@@ -29,7 +29,7 @@ func TestPoolManager_SubmitAndProcess(t *testing.T) {
 		},
 	}
 
-	if err := pm.Submit("default", task); err != nil {
+	if err := pm.Submit(context.Background(), "default", task); err != nil {
 		t.Fatalf("submit failed: %v", err)
 	}
 
@@ -68,15 +68,17 @@ func TestPoolManager_QueueFull(t *testing.T) {
 
 	// Fill the queue (capacity = 1 * 10 = 10)
 	for i := 0; i < 10; i++ {
-		if err := pm.Submit("small", blocker); err != nil {
+		if err := pm.Submit(context.Background(), "small", blocker); err != nil {
 			t.Fatalf("submit %d should succeed: %v", i, err)
 		}
 	}
 
-	// Next submit should fail
-	err := pm.Submit("small", blocker)
+	// Next submit should block then fail via cancelled context
+	submitCtx, submitCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer submitCancel()
+	err := pm.Submit(submitCtx, "small", blocker)
 	if err == nil {
-		t.Fatal("expected error when queue is full")
+		t.Fatal("expected error when queue is full and context expires")
 	}
 }
 
@@ -97,7 +99,7 @@ func TestPoolManager_GracefulShutdown(t *testing.T) {
 			return nil
 		},
 	}
-	if err := pm.Submit("default", task); err != nil {
+	if err := pm.Submit(context.Background(), "default", task); err != nil {
 		t.Fatalf("submit failed: %v", err)
 	}
 
@@ -138,7 +140,7 @@ func TestPoolManager_ContextCancellation(t *testing.T) {
 		},
 	}
 
-	if err := pm.Submit("default", task); err != nil {
+	if err := pm.Submit(context.Background(), "default", task); err != nil {
 		t.Fatalf("submit failed: %v", err)
 	}
 
@@ -172,7 +174,7 @@ func TestPoolManager_FallbackToDefault(t *testing.T) {
 	}
 
 	// Submit to unknown class should fall back to "default"
-	if err := pm.Submit("nonexistent-class", task); err != nil {
+	if err := pm.Submit(context.Background(), "nonexistent-class", task); err != nil {
 		t.Fatalf("expected fallback to default pool: %v", err)
 	}
 
@@ -193,7 +195,7 @@ func TestPoolManager_NoPoolAvailable(t *testing.T) {
 		Step:        model.Step{ID: "s1"},
 	}
 
-	err := pm.Submit("any", task)
+	err := pm.Submit(context.Background(), "any", task)
 	if err == nil {
 		t.Fatal("expected error when no pool available")
 	}
@@ -217,7 +219,7 @@ func TestPoolManager_TaskHandlerError(t *testing.T) {
 		},
 	}
 
-	if err := pm.Submit("default", task); err != nil {
+	if err := pm.Submit(context.Background(), "default", task); err != nil {
 		t.Fatalf("submit failed: %v", err)
 	}
 
