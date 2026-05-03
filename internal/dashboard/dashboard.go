@@ -18,5 +18,9 @@ func Handler(logger *slog.Logger) http.Handler {
 		logger.Error("failed to create dashboard sub-filesystem", slog.String("error", err.Error()))
 		return http.NotFoundHandler()
 	}
-	return http.FileServer(http.FS(subFS))
+	fileServer := http.FileServer(http.FS(subFS))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		fileServer.ServeHTTP(w, r)
+	})
 }
