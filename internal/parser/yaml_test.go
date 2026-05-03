@@ -470,3 +470,40 @@ steps:
 		}
 	}
 }
+
+func TestParse_UsesComponent(t *testing.T) {
+	t.Parallel()
+	yamlStr := `
+name: composition-test
+version: "1.0"
+imports:
+  - uses: "rag-pipeline@1.2"
+    alias: rag
+steps:
+  - id: fetch
+    name: Fetch Data
+    type: io
+    handler: http.get
+  - id: rag_step
+    name: RAG Pipeline
+    uses: "rag-pipeline@1.2"
+    dependencies:
+      - fetch
+`
+	wf, err := Parse([]byte(yamlStr))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(wf.Imports) != 1 {
+		t.Fatalf("expected 1 import, got %d", len(wf.Imports))
+	}
+	if wf.Imports[0].Uses != "rag-pipeline@1.2" {
+		t.Errorf("expected uses 'rag-pipeline@1.2', got %q", wf.Imports[0].Uses)
+	}
+	if wf.Steps[1].Uses != "rag-pipeline@1.2" {
+		t.Errorf("expected step uses 'rag-pipeline@1.2', got %q", wf.Steps[1].Uses)
+	}
+	if wf.Steps[1].Handler != "component.resolve" {
+		t.Errorf("expected handler 'component.resolve', got %q", wf.Steps[1].Handler)
+	}
+}

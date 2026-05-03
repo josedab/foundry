@@ -22,6 +22,7 @@ type rawWorkflow struct {
 	Routing     *rawRouting     `yaml:"routing,omitempty"`
 	Schedule    string          `yaml:"schedule,omitempty"`
 	Namespace   string          `yaml:"namespace,omitempty"`
+	Imports     []rawImport     `yaml:"imports,omitempty"`
 	Steps       []rawStep       `yaml:"steps"`
 }
 
@@ -34,11 +35,19 @@ type rawRouting struct {
 	QualityThreshold float64   `yaml:"quality_threshold,omitempty"`
 }
 
+type rawImport struct {
+	Uses      string            `yaml:"uses"`       // e.g. "rag-pipeline@1.2"
+	Alias     string            `yaml:"alias,omitempty"`
+	InputMap  map[string]string `yaml:"input_map,omitempty"`
+	OutputMap map[string]string `yaml:"output_map,omitempty"`
+}
+
 type rawStep struct {
 	ID           string                 `yaml:"id"`
 	Name         string                 `yaml:"name"`
 	Type         string                 `yaml:"type"`
 	Handler      string                 `yaml:"handler"`
+	Uses         string                 `yaml:"uses,omitempty"` // component ref, e.g. "rag-pipeline@1.2"
 	Dependencies []string               `yaml:"dependencies,omitempty"`
 	Config       map[string]interface{} `yaml:"config,omitempty"`
 	Timeout      string                 `yaml:"timeout,omitempty"`
@@ -139,20 +148,32 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 		}
 		stepIDs[rs.ID] = true
 
-		if rs.Handler == "" {
-			return nil, fmt.Errorf("step %s: handler is required", rs.ID)
+		if rs.Handler == "" && rs.Uses == "" {
+			return nil, fmt.Errorf("step %s: handler or uses is required", rs.ID)
 		}
 
-		stepType, err := parseStepType(rs.Type)
+		// Steps using a component ref default to "workflow" type
+		stepTypeStr := rs.Type
+		if rs.Uses != "" && stepTypeStr == "" {
+			stepTypeStr = "workflow"
+		}
+
+		stepType, err := parseStepType(stepTypeStr)
 		if err != nil {
 			return nil, fmt.Errorf("step %s: %w", rs.ID, err)
+		}
+
+		handler := rs.Handler
+		if handler == "" && rs.Uses != "" {
+			handler = "component.resolve"
 		}
 
 		step := model.Step{
 			ID:           rs.ID,
 			Name:         rs.Name,
 			Type:         stepType,
-			Handler:      rs.Handler,
+			Handler:      handler,
+			Uses:         rs.Uses,
 			Dependencies: rs.Dependencies,
 			Config:       rs.Config,
 		}
@@ -229,6 +250,20 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 		}
 	}
 
+	// Convert imports
+	var imports []model.ImportRef
+	for _, ri := range raw.Imports {
+		if ri.Uses == "" {
+			return nil, fmt.Errorf("import missing 'uses' field")
+		}
+		imports = append(imports, model.ImportRef{
+			Uses:      ri.Uses,
+			Alias:     ri.Alias,
+			InputMap:  ri.InputMap,
+			OutputMap: ri.OutputMap,
+		})
+	}
+
 	now := time.Now().UTC()
 	return &model.Workflow{
 		ID:          uuid.New().String(),
@@ -240,6 +275,7 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 		Routing:     routing,
 		Schedule:    raw.Schedule,
 		Namespace:   raw.Namespace,
+		Imports:     imports,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}, nil
