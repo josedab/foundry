@@ -146,8 +146,7 @@ func (q *ApprovalQueue) Submit(_ context.Context, req *ApprovalRequest) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = ctx // webhookClient already has a 10s timeout
-		q.sendNotification(req, "new_request")
+		q.sendNotification(ctx, req, "new_request")
 	}()
 
 	return nil
@@ -230,8 +229,7 @@ func (q *ApprovalQueue) Decide(_ context.Context, decision *ApprovalDecision) er
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = ctx
-		q.sendNotification(req, string(decision.Action))
+		q.sendNotification(ctx, req, string(decision.Action))
 	}()
 
 	return nil
@@ -293,16 +291,16 @@ func (q *ApprovalQueue) evictCompleted() {
 	}
 }
 
-func (q *ApprovalQueue) sendNotification(req *ApprovalRequest, eventType string) {
+func (q *ApprovalQueue) sendNotification(ctx context.Context, req *ApprovalRequest, eventType string) {
 	if q.notifications.SlackWebhookURL != "" {
-		q.sendSlackNotification(req, eventType)
+		q.sendSlackNotification(ctx, req, eventType)
 	}
 	if q.notifications.WebhookURL != "" {
-		q.sendWebhookNotification(req, eventType)
+		q.sendWebhookNotification(ctx, req, eventType)
 	}
 }
 
-func (q *ApprovalQueue) sendSlackNotification(req *ApprovalRequest, eventType string) {
+func (q *ApprovalQueue) sendSlackNotification(ctx context.Context, req *ApprovalRequest, eventType string) {
 	emoji := "🔔"
 	switch eventType {
 	case "approve":
@@ -319,7 +317,13 @@ func (q *ApprovalQueue) sendSlackNotification(req *ApprovalRequest, eventType st
 	}
 
 	data, _ := json.Marshal(payload)
-	resp, err := q.webhookClient.Post(q.notifications.SlackWebhookURL, "application/json", strings.NewReader(string(data)))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, q.notifications.SlackWebhookURL, strings.NewReader(string(data)))
+	if err != nil {
+		q.logger.Warn("slack notification request creation failed", slog.String("error", err.Error()))
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := q.webhookClient.Do(httpReq)
 	if err != nil {
 		q.logger.Warn("slack notification failed", slog.String("error", err.Error()))
 		return
@@ -327,7 +331,7 @@ func (q *ApprovalQueue) sendSlackNotification(req *ApprovalRequest, eventType st
 	defer resp.Body.Close()
 }
 
-func (q *ApprovalQueue) sendWebhookNotification(req *ApprovalRequest, eventType string) {
+func (q *ApprovalQueue) sendWebhookNotification(ctx context.Context, req *ApprovalRequest, eventType string) {
 	payload := map[string]interface{}{
 		"event":        eventType,
 		"request_id":   req.ID,
@@ -338,7 +342,13 @@ func (q *ApprovalQueue) sendWebhookNotification(req *ApprovalRequest, eventType 
 	}
 
 	data, _ := json.Marshal(payload)
-	resp, err := q.webhookClient.Post(q.notifications.WebhookURL, "application/json", strings.NewReader(string(data)))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, q.notifications.WebhookURL, strings.NewReader(string(data)))
+	if err != nil {
+		q.logger.Warn("webhook notification request creation failed", slog.String("error", err.Error()))
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := q.webhookClient.Do(httpReq)
 	if err != nil {
 		q.logger.Warn("webhook notification failed", slog.String("error", err.Error()))
 		return

@@ -342,7 +342,7 @@ func TestSendSlackNotification(t *testing.T) {
 		StepID:      "step-1",
 		CostSoFar:   0.05,
 	}
-	q.sendSlackNotification(req, "new_request")
+	q.sendSlackNotification(context.Background(), req, "new_request")
 
 	select {
 	case <-received:
@@ -369,7 +369,7 @@ func TestSendWebhookNotification(t *testing.T) {
 		StepID:      "step-1",
 		Status:      StatusPending,
 	}
-	q.sendWebhookNotification(req, "approve")
+	q.sendWebhookNotification(context.Background(), req, "approve")
 
 	select {
 	case <-received:
@@ -395,7 +395,7 @@ func TestSendSlackNotification_Emojis(t *testing.T) {
 
 	events := []string{"approve", "reject", "escalate", "new_request"}
 	for _, evt := range events {
-		q.sendSlackNotification(req, evt)
+		q.sendSlackNotification(context.Background(), req, evt)
 	}
 
 	// Just verify it didn't panic and the last call made it
