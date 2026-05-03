@@ -61,7 +61,7 @@ All configuration is via environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `FOUNDRY_DEV_MODE` | `true` | Use SQLite (dev) vs PostgreSQL (prod) |
+| `FOUNDRY_DEV_MODE` | `false` | Use SQLite (dev) vs PostgreSQL (prod) |
 | `FOUNDRY_HTTP_PORT` | `8080` | REST API port |
 | `FOUNDRY_DATABASE_URL` | `foundry.db` | SQLite path or PostgreSQL URL |
 | `FOUNDRY_LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |

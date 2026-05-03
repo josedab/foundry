@@ -131,7 +131,7 @@ All configuration is via environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `FOUNDRY_DEV_MODE` | `true` | Use SQLite (dev) vs PostgreSQL (prod) |
+| `FOUNDRY_DEV_MODE` | `false` | Use SQLite (dev) vs PostgreSQL (prod) |
 | `FOUNDRY_HTTP_PORT` | `8080` | REST API port |
 | `FOUNDRY_GRPC_PORT` | `9090` | gRPC API port _(reserved)_ |
 | `FOUNDRY_DATABASE_URL` | `foundry.db` | SQLite path or PostgreSQL URL |
