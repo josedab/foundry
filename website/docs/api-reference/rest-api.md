@@ -20,9 +20,17 @@ Foundry exposes a RESTful API for managing workflows and executions.
 | `POST` | `/api/v1/executions/{id}/cancel` | Cancel execution |
 | `POST` | `/api/v1/executions/{id}/suspend` | Suspend execution |
 | `POST` | `/api/v1/executions/{id}/resume` | Resume execution |
+| `POST` | `/api/v1/executions/{id}/rerun` | Re-run a completed or failed execution |
+| `GET` | `/api/v1/executions/{id}/events` | Stream execution events (SSE) |
+| `GET` | `/api/v1/executions/{id}/timeline` | Get execution timeline |
+| `GET` | `/api/v1/executions/{id}/cost-breakdown` | Get per-step cost breakdown |
+| `GET` | `/api/v1/schedules` | List schedules |
+| `GET` | `/api/v1/schedules/{id}` | Get schedule |
 | `GET` | `/api/v1/health` | Health check |
 | `GET` | `/api/v1/stats` | Worker pool stats |
 | `GET` | `/metrics` | Prometheus metrics |
+| `GET` | `/api/docs` | OpenAPI specification |
+| `GET` | `/dashboard` | Embedded web dashboard |
 
 ## Authentication
 
@@ -96,7 +104,13 @@ The Go SDK covers all REST endpoints:
 | `POST /api/v1/executions/{id}/cancel` | `CancelExecution()` |
 | `POST /api/v1/executions/{id}/suspend` | `SuspendExecution()` |
 | `POST /api/v1/executions/{id}/resume` | `ResumeExecution()` |
+| `GET /api/v1/executions/{id}/events` | `WaitForCompletion()` (SSE-based) |
 | `GET /api/v1/health` | `Health()` |
 | `GET /api/v1/stats` | `Stats()` |
+| `POST /api/v1/executions/{id}/rerun` | _No SDK method yet_ |
+| `GET /api/v1/executions/{id}/timeline` | _No SDK method yet_ |
+| `GET /api/v1/executions/{id}/cost-breakdown` | _No SDK method yet_ |
+| `GET /api/v1/schedules` | _No SDK method yet_ |
+| `GET /api/v1/schedules/{id}` | _No SDK method yet_ |
 
 See [`examples/sdk/main.go`](https://github.com/foundry-ai/foundry/blob/main/examples/sdk/main.go) for a complete example.
