@@ -260,19 +260,8 @@ func TestOpenAIProvider_Call(t *testing.T) {
 			w.Write([]byte(`{"error":"unauthorized"}`))
 			return
 		}
-		json.NewEncoder(w).Encode(openAIResponse{
-			Choices: []struct {
-				Message      struct{ Content string `json:"content"` } `json:"message"`
-				FinishReason string                                    `json:"finish_reason"`
-			}{
-				{Message: struct{ Content string `json:"content"` }{Content: "Hello!"}, FinishReason: "stop"},
-			},
-			Usage: struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
-			}{PromptTokens: 10, CompletionTokens: 5},
-			Model: "gpt-4o",
-		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"content":"Hello!"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5},"model":"gpt-4o"}`))
 	}))
 	defer server.Close()
 
@@ -334,16 +323,8 @@ func TestAnthropicProvider_Call(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(anthropicResponse{
-			Content: []struct {
-				Text string `json:"text"`
-			}{{Text: "Claude response"}},
-			Usage: struct {
-				InputTokens  int `json:"input_tokens"`
-				OutputTokens int `json:"output_tokens"`
-			}{InputTokens: 15, OutputTokens: 8},
-			Model: "claude-3-5-haiku-20241022",
-		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"content":[{"type":"text","text":"Claude response"}],"usage":{"input_tokens":15,"output_tokens":8},"model":"claude-3-5-haiku-20241022"}`))
 	}))
 	defer server.Close()
 
@@ -362,27 +343,8 @@ func TestAnthropicProvider_Call(t *testing.T) {
 
 func TestGoogleProvider_Call(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(googleResponse{
-			Candidates: []struct {
-				Content struct {
-					Parts []struct {
-						Text string `json:"text"`
-					} `json:"parts"`
-				} `json:"content"`
-			}{
-				{Content: struct {
-					Parts []struct {
-						Text string `json:"text"`
-					} `json:"parts"`
-				}{Parts: []struct {
-					Text string `json:"text"`
-				}{{Text: "Gemini response"}}}},
-			},
-			UsageMetadata: struct {
-				PromptTokenCount     int `json:"promptTokenCount"`
-				CandidatesTokenCount int `json:"candidatesTokenCount"`
-			}{PromptTokenCount: 20, CandidatesTokenCount: 10},
-		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"Gemini response"}]}}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":10}}`))
 	}))
 	defer server.Close()
 
@@ -401,14 +363,8 @@ func TestGoogleProvider_Call(t *testing.T) {
 
 func TestOllamaProvider_Call(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(ollamaResponse{
-			Message: struct {
-				Content string `json:"content"`
-			}{Content: "Ollama response"},
-			Model:           "llama3",
-			PromptEvalCount: 30,
-			EvalCount:       15,
-		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"message":{"content":"Ollama response"},"model":"llama3","prompt_eval_count":30,"eval_count":15}`))
 	}))
 	defer server.Close()
 
