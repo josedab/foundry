@@ -6,9 +6,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/foundry-ai/foundry/internal/model"
 )
+
+// defaultQueryTimeout is the maximum duration for a single database query.
+const defaultQueryTimeout = 5 * time.Second
+
+// queryCtx wraps a context with a per-query deadline to prevent unbounded
+// database operations.
+func queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, defaultQueryTimeout)
+}
 
 // placeholderConverter converts SQL queries with ? placeholders to the
 // dialect-specific format. SQLite uses ? as-is; PostgreSQL uses $1, $2, etc.
@@ -44,6 +54,8 @@ type baseStore struct {
 }
 
 func (b *baseStore) CreateWorkflow(ctx context.Context, wf *model.Workflow) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	def, err := json.Marshal(wf.Steps)
 	if err != nil {
 		return fmt.Errorf("marshaling steps: %w", err)
@@ -57,6 +69,8 @@ func (b *baseStore) CreateWorkflow(ctx context.Context, wf *model.Workflow) erro
 }
 
 func (b *baseStore) GetWorkflow(ctx context.Context, id string) (*model.Workflow, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	wf := &model.Workflow{}
 	var def string
 	err := b.ex.QueryRowContext(ctx,
@@ -73,6 +87,8 @@ func (b *baseStore) GetWorkflow(ctx context.Context, id string) (*model.Workflow
 }
 
 func (b *baseStore) ListWorkflows(ctx context.Context, limit, offset int) ([]*model.Workflow, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	rows, err := b.ex.QueryContext(ctx,
 		b.ph(`SELECT id, name, version, description, cost_budget, definition, created_at, updated_at
 		 FROM workflows ORDER BY created_at DESC LIMIT ? OFFSET ?`), limit, offset,
@@ -98,6 +114,8 @@ func (b *baseStore) ListWorkflows(ctx context.Context, limit, offset int) ([]*mo
 }
 
 func (b *baseStore) DeleteWorkflow(ctx context.Context, id string) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	result, err := b.ex.ExecContext(ctx, b.ph(`DELETE FROM workflows WHERE id = ?`), id)
 	if err != nil {
 		return err
@@ -113,12 +131,16 @@ func (b *baseStore) DeleteWorkflow(ctx context.Context, id string) error {
 }
 
 func (b *baseStore) CountWorkflows(ctx context.Context) (int64, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	var count int64
 	err := b.ex.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflows`).Scan(&count)
 	return count, err
 }
 
 func (b *baseStore) CreateExecution(ctx context.Context, exec *model.Execution) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	_, err := b.ex.ExecContext(ctx,
 		b.ph(`INSERT INTO executions (id, workflow_id, status, total_cost, cost_budget, input, started_at, completed_at, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -130,6 +152,8 @@ func (b *baseStore) CreateExecution(ctx context.Context, exec *model.Execution) 
 }
 
 func (b *baseStore) GetExecution(ctx context.Context, id string) (*model.Execution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	exec := &model.Execution{}
 	var input, output sql.NullString
 	var startedAt, completedAt sql.NullTime
@@ -158,6 +182,8 @@ func (b *baseStore) GetExecution(ctx context.Context, id string) (*model.Executi
 }
 
 func (b *baseStore) UpdateExecution(ctx context.Context, exec *model.Execution) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	result, err := b.ex.ExecContext(ctx,
 		b.ph(`UPDATE executions SET status=?, total_cost=?, output=?, started_at=?, completed_at=?, updated_at=?
 		 WHERE id=? AND updated_at=?`),
@@ -179,6 +205,8 @@ func (b *baseStore) UpdateExecution(ctx context.Context, exec *model.Execution) 
 }
 
 func (b *baseStore) ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*model.Execution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	var rows *sql.Rows
 	var err error
 	if workflowID == "" {
@@ -211,12 +239,16 @@ func (b *baseStore) ListExecutions(ctx context.Context, workflowID string, limit
 }
 
 func (b *baseStore) CountExecutions(ctx context.Context) (int64, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	var count int64
 	err := b.ex.QueryRowContext(ctx, `SELECT COUNT(*) FROM executions`).Scan(&count)
 	return count, err
 }
 
 func (b *baseStore) ListRunningExecutions(ctx context.Context) ([]*model.Execution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	rows, err := b.ex.QueryContext(ctx,
 		b.ph(`SELECT id, workflow_id, status, total_cost, cost_budget, created_at, updated_at
 		 FROM executions WHERE status = ? ORDER BY created_at ASC`),
@@ -239,6 +271,8 @@ func (b *baseStore) ListRunningExecutions(ctx context.Context) ([]*model.Executi
 }
 
 func (b *baseStore) CreateStepExecution(ctx context.Context, se *model.StepExecution) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	_, err := b.ex.ExecContext(ctx,
 		b.ph(`INSERT INTO step_executions (id, execution_id, step_id, status, attempt, actual_cost, input, error_message, started_at, completed_at, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -250,6 +284,8 @@ func (b *baseStore) CreateStepExecution(ctx context.Context, se *model.StepExecu
 }
 
 func (b *baseStore) GetStepExecution(ctx context.Context, id string) (*model.StepExecution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	se := &model.StepExecution{}
 	var input, output sql.NullString
 	var startedAt, completedAt sql.NullTime
@@ -278,6 +314,8 @@ func (b *baseStore) GetStepExecution(ctx context.Context, id string) (*model.Ste
 }
 
 func (b *baseStore) GetStepExecutionByStepID(ctx context.Context, executionID, stepID string) (*model.StepExecution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	se := &model.StepExecution{}
 	var input, output sql.NullString
 	var startedAt, completedAt sql.NullTime
@@ -306,6 +344,8 @@ func (b *baseStore) GetStepExecutionByStepID(ctx context.Context, executionID, s
 }
 
 func (b *baseStore) UpdateStepExecution(ctx context.Context, se *model.StepExecution) error {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	result, err := b.ex.ExecContext(ctx,
 		b.ph(`UPDATE step_executions SET status=?, attempt=?, actual_cost=?, output=?, error_message=?, started_at=?, completed_at=?, updated_at=?
 		 WHERE id=? AND updated_at=?`),
@@ -327,6 +367,8 @@ func (b *baseStore) UpdateStepExecution(ctx context.Context, se *model.StepExecu
 }
 
 func (b *baseStore) ListStepExecutions(ctx context.Context, executionID string) ([]*model.StepExecution, error) {
+	ctx, cancel := queryCtx(ctx)
+	defer cancel()
 	rows, err := b.ex.QueryContext(ctx,
 		b.ph(`SELECT id, execution_id, step_id, status, attempt, actual_cost, output, error_message, started_at, completed_at, created_at, updated_at
 		 FROM step_executions WHERE execution_id = ? ORDER BY created_at ASC`), executionID,
