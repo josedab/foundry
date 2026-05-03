@@ -45,6 +45,7 @@ func (p *GoogleProvider) Models() []string {
 type googleRequest struct {
 	Contents         []googleContent        `json:"contents"`
 	GenerationConfig googleGenerationConfig `json:"generationConfig,omitempty"`
+	Tools            []googleTool           `json:"tools,omitempty"`
 }
 
 type googleContent struct {
@@ -53,7 +54,29 @@ type googleContent struct {
 }
 
 type googlePart struct {
-	Text string `json:"text"`
+	Text         string              `json:"text,omitempty"`
+	FunctionCall *googleFunctionCall `json:"functionCall,omitempty"`
+	FunctionResponse *googleFunctionResponse `json:"functionResponse,omitempty"`
+}
+
+type googleFunctionCall struct {
+	Name string                 `json:"name"`
+	Args map[string]interface{} `json:"args"`
+}
+
+type googleFunctionResponse struct {
+	Name     string                 `json:"name"`
+	Response map[string]interface{} `json:"response"`
+}
+
+type googleTool struct {
+	FunctionDeclarations []googleFunctionDecl `json:"functionDeclarations"`
+}
+
+type googleFunctionDecl struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Parameters  map[string]interface{} `json:"parameters"`
 }
 
 type googleGenerationConfig struct {
@@ -65,7 +88,8 @@ type googleResponse struct {
 	Candidates []struct {
 		Content struct {
 			Parts []struct {
-				Text string `json:"text"`
+				Text         string              `json:"text,omitempty"`
+				FunctionCall *googleFunctionCall `json:"functionCall,omitempty"`
 			} `json:"parts"`
 		} `json:"content"`
 	} `json:"candidates"`
@@ -86,10 +110,39 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 		if role == "" {
 			role = "user"
 		}
-		contents = append(contents, googleContent{
-			Role:  role,
-			Parts: []googlePart{{Text: m.Content}},
-		})
+		if role == "tool" {
+			// Tool results go back as user messages with functionResponse parts
+			var respData map[string]interface{}
+			json.Unmarshal([]byte(m.Content), &respData)
+			if respData == nil {
+				respData = map[string]interface{}{"result": m.Content}
+			}
+			contents = append(contents, googleContent{
+				Role: "user",
+				Parts: []googlePart{{
+					FunctionResponse: &googleFunctionResponse{
+						Name:     m.ToolCallID,
+						Response: respData,
+					},
+				}},
+			})
+			continue
+		}
+		parts := []googlePart{}
+		if m.Content != "" {
+			parts = append(parts, googlePart{Text: m.Content})
+		}
+		for _, tc := range m.ToolCalls {
+			var args map[string]interface{}
+			json.Unmarshal(tc.Arguments, &args)
+			parts = append(parts, googlePart{
+				FunctionCall: &googleFunctionCall{Name: tc.Name, Args: args},
+			})
+		}
+		if len(parts) == 0 {
+			parts = append(parts, googlePart{Text: ""})
+		}
+		contents = append(contents, googleContent{Role: role, Parts: parts})
 	}
 
 	body := googleRequest{
@@ -99,6 +152,19 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 			Temperature:     req.Temperature,
 		},
 	}
+
+	if len(req.Tools) > 0 {
+		var decls []googleFunctionDecl
+		for _, t := range req.Tools {
+			decls = append(decls, googleFunctionDecl{
+				Name:        t.Name,
+				Description: t.Description,
+				Parameters:  t.Parameters,
+			})
+		}
+		body.Tools = []googleTool{{FunctionDeclarations: decls}}
+	}
+
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
@@ -130,8 +196,21 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 	}
 
 	content := ""
-	if len(gResp.Candidates) > 0 && len(gResp.Candidates[0].Content.Parts) > 0 {
-		content = gResp.Candidates[0].Content.Parts[0].Text
+	var toolCalls []ToolCall
+	if len(gResp.Candidates) > 0 {
+		for _, part := range gResp.Candidates[0].Content.Parts {
+			if part.Text != "" {
+				content += part.Text
+			}
+			if part.FunctionCall != nil {
+				args, _ := json.Marshal(part.FunctionCall.Args)
+				toolCalls = append(toolCalls, ToolCall{
+					ID:        fmt.Sprintf("call_%s", part.FunctionCall.Name),
+					Name:      part.FunctionCall.Name,
+					Arguments: args,
+				})
+			}
+		}
 	}
 
 	pricing := googlePricing[req.Model]
@@ -145,6 +224,7 @@ func (p *GoogleProvider) Call(ctx context.Context, req *Request) (*Response, err
 		OutputTokens: gResp.UsageMetadata.CandidatesTokenCount,
 		CostUSD:      costUSD,
 		Latency:      time.Since(start).Seconds(),
+		ToolCalls:    toolCalls,
 	}, nil
 }
 
