@@ -47,22 +47,46 @@ func (p *OpenAIProvider) Models() []string {
 }
 
 type openAIRequest struct {
-	Model       string          `json:"model"`
-	Messages    []openAIMessage `json:"messages"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
-	Temperature float64         `json:"temperature,omitempty"`
-	Stream      bool            `json:"stream,omitempty"`
+	Model       string           `json:"model"`
+	Messages    []openAIMessage  `json:"messages"`
+	MaxTokens   int              `json:"max_tokens,omitempty"`
+	Temperature float64          `json:"temperature,omitempty"`
+	Stream      bool             `json:"stream,omitempty"`
+	Tools       []openAITool     `json:"tools,omitempty"`
 }
 
 type openAIMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string           `json:"role"`
+	Content    string           `json:"content"`
+	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+}
+
+type openAITool struct {
+	Type     string             `json:"type"`
+	Function openAIToolFunction `json:"function"`
+}
+
+type openAIToolFunction struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Parameters  map[string]interface{} `json:"parameters"`
+}
+
+type openAIToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 type openAIResponse struct {
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content   string           `json:"content"`
+			ToolCalls []openAIToolCall `json:"tool_calls,omitempty"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -77,7 +101,18 @@ func (p *OpenAIProvider) Call(ctx context.Context, req *Request) (*Response, err
 	start := time.Now()
 	messages := make([]openAIMessage, len(req.Messages))
 	for i, m := range req.Messages {
-		messages[i] = openAIMessage{Role: m.Role, Content: m.Content}
+		msg := openAIMessage{Role: m.Role, Content: m.Content, ToolCallID: m.ToolCallID}
+		for _, tc := range m.ToolCalls {
+			msg.ToolCalls = append(msg.ToolCalls, openAIToolCall{
+				ID:   tc.ID,
+				Type: "function",
+				Function: struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				}{Name: tc.Name, Arguments: string(tc.Arguments)},
+			})
+		}
+		messages[i] = msg
 	}
 
 	body := openAIRequest{
@@ -86,6 +121,18 @@ func (p *OpenAIProvider) Call(ctx context.Context, req *Request) (*Response, err
 		MaxTokens:   req.MaxTokens,
 		Temperature: req.Temperature,
 	}
+
+	for _, t := range req.Tools {
+		body.Tools = append(body.Tools, openAITool{
+			Type: "function",
+			Function: openAIToolFunction{
+				Name:        t.Name,
+				Description: t.Description,
+				Parameters:  t.Parameters,
+			},
+		})
+	}
+
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
@@ -116,8 +163,16 @@ func (p *OpenAIProvider) Call(ctx context.Context, req *Request) (*Response, err
 	}
 
 	content := ""
+	var toolCalls []ToolCall
 	if len(oaiResp.Choices) > 0 {
 		content = oaiResp.Choices[0].Message.Content
+		for _, tc := range oaiResp.Choices[0].Message.ToolCalls {
+			toolCalls = append(toolCalls, ToolCall{
+				ID:        tc.ID,
+				Name:      tc.Function.Name,
+				Arguments: json.RawMessage(tc.Function.Arguments),
+			})
+		}
 	}
 
 	pricing := openAIPricing[req.Model]
@@ -131,6 +186,7 @@ func (p *OpenAIProvider) Call(ctx context.Context, req *Request) (*Response, err
 		OutputTokens: oaiResp.Usage.CompletionTokens,
 		CostUSD:      costUSD,
 		Latency:      time.Since(start).Seconds(),
+		ToolCalls:    toolCalls,
 	}, nil
 }
 
