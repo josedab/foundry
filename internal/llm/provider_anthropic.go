@@ -44,26 +44,48 @@ func (p *AnthropicProvider) Models() []string {
 }
 
 type anthropicRequest struct {
-	Model     string             `json:"model"`
-	Messages  []anthropicMessage `json:"messages"`
-	MaxTokens int                `json:"max_tokens"`
-	System    string             `json:"system,omitempty"`
+	Model     string              `json:"model"`
+	Messages  []anthropicMessage  `json:"messages"`
+	MaxTokens int                 `json:"max_tokens"`
+	System    string              `json:"system,omitempty"`
+	Tools     []anthropicTool     `json:"tools,omitempty"`
 }
 
 type anthropicMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string      `json:"role"`
+	Content interface{} `json:"content"` // string or []anthropicContentBlock
+}
+
+type anthropicTool struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	InputSchema map[string]interface{} `json:"input_schema"`
+}
+
+type anthropicContentBlock struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Input     json.RawMessage `json:"input,omitempty"`
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   string          `json:"content,omitempty"`
 }
 
 type anthropicResponse struct {
 	Content []struct {
-		Text string `json:"text"`
+		Type  string          `json:"type"`
+		Text  string          `json:"text,omitempty"`
+		ID    string          `json:"id,omitempty"`
+		Name  string          `json:"name,omitempty"`
+		Input json.RawMessage `json:"input,omitempty"`
 	} `json:"content"`
 	Usage struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage"`
-	Model string `json:"model"`
+	Model    string `json:"model"`
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, error) {
@@ -73,6 +95,34 @@ func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, 
 	for _, m := range req.Messages {
 		if m.Role == "system" {
 			system = m.Content
+			continue
+		}
+		if m.Role == "tool" {
+			// Tool results use content blocks in Anthropic format
+			messages = append(messages, anthropicMessage{
+				Role: "user",
+				Content: []anthropicContentBlock{{
+					Type:      "tool_result",
+					ToolUseID: m.ToolCallID,
+					Content:   m.Content,
+				}},
+			})
+			continue
+		}
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			blocks := []anthropicContentBlock{}
+			if m.Content != "" {
+				blocks = append(blocks, anthropicContentBlock{Type: "text", Text: m.Content})
+			}
+			for _, tc := range m.ToolCalls {
+				blocks = append(blocks, anthropicContentBlock{
+					Type:  "tool_use",
+					ID:    tc.ID,
+					Name:  tc.Name,
+					Input: tc.Arguments,
+				})
+			}
+			messages = append(messages, anthropicMessage{Role: "assistant", Content: blocks})
 			continue
 		}
 		messages = append(messages, anthropicMessage{Role: m.Role, Content: m.Content})
@@ -89,6 +139,15 @@ func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, 
 		MaxTokens: maxTokens,
 		System:    system,
 	}
+
+	for _, t := range req.Tools {
+		body.Tools = append(body.Tools, anthropicTool{
+			Name:        t.Name,
+			Description: t.Description,
+			InputSchema: t.Parameters,
+		})
+	}
+
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
@@ -120,8 +179,18 @@ func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, 
 	}
 
 	content := ""
-	if len(antResp.Content) > 0 {
-		content = antResp.Content[0].Text
+	var toolCalls []ToolCall
+	for _, block := range antResp.Content {
+		switch block.Type {
+		case "text":
+			content += block.Text
+		case "tool_use":
+			toolCalls = append(toolCalls, ToolCall{
+				ID:        block.ID,
+				Name:      block.Name,
+				Arguments: block.Input,
+			})
+		}
 	}
 
 	pricing := anthropicPricing[req.Model]
@@ -135,6 +204,7 @@ func (p *AnthropicProvider) Call(ctx context.Context, req *Request) (*Response, 
 		OutputTokens: antResp.Usage.OutputTokens,
 		CostUSD:      costUSD,
 		Latency:      time.Since(start).Seconds(),
+		ToolCalls:    toolCalls,
 	}, nil
 }
 
