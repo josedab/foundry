@@ -44,6 +44,11 @@ func NewHandlers(
 	}
 }
 
+// Store returns the underlying store for use by other API components.
+func (h *Handlers) Store() store.Store {
+	return h.store
+}
+
 // CreateWorkflow parses a YAML definition and stores the workflow.
 func (h *Handlers) CreateWorkflow(ctx context.Context, yamlDef []byte) (*model.Workflow, error) {
 wf, err := parser.Parse(yamlDef)
