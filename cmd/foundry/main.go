@@ -13,6 +13,7 @@ import (
 
 "github.com/foundry-ai/foundry/internal/agentloop"
 "github.com/foundry-ai/foundry/internal/api"
+"github.com/foundry-ai/foundry/internal/cli"
 "github.com/foundry-ai/foundry/internal/config"
 "github.com/foundry-ai/foundry/internal/cost"
 "github.com/foundry-ai/foundry/internal/engine"
@@ -29,10 +30,48 @@ import (
 var version = "dev"
 
 func main() {
-if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v" || os.Args[1] == "version") {
-	fmt.Println(version)
+cli.Version = version
+
+// Register serve command
+cli.Register(&cli.Command{
+	Name:        "serve",
+	Description: "Start the Foundry server",
+	Usage:       "[--port <port>]",
+	Run: func(args []string) error {
+		return runServer()
+	},
+})
+
+// If called with a known subcommand (not serve), use CLI dispatcher
+if len(os.Args) > 1 {
+	cmd := os.Args[1]
+	if cmd != "serve" {
+		if _, ok := cli.Root.SubCommands[cmd]; ok {
+			os.Exit(cli.Execute(os.Args))
+		}
+		// Handle --version, --help, help
+		if cmd == "--version" || cmd == "-v" || cmd == "version" ||
+			cmd == "--help" || cmd == "-h" || cmd == "help" {
+			os.Exit(cli.Execute(os.Args))
+		}
+	}
+}
+
+// Default: if no args or "serve", start the server
+if len(os.Args) <= 1 || os.Args[1] == "serve" {
+	if err := runServer(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 	return
 }
+
+// Unknown command
+fmt.Fprintf(os.Stderr, "Unknown command: %s\n", os.Args[1])
+os.Exit(cli.Execute(os.Args))
+}
+
+func runServer() error {
 cfg := config.Load()
 
 // Setup structured logger
@@ -69,7 +108,7 @@ logger.Warn("API key authentication is DISABLED — all endpoints are publicly a
 otelShutdown, err := telemetry.Setup("foundry", cfg.OTLPEndpoint, logger)
 if err != nil {
 	logger.Error("failed to setup telemetry", slog.String("error", err.Error()))
-	os.Exit(1)
+	return fmt.Errorf("telemetry setup: %w", err)
 }
 defer otelShutdown()
 
@@ -81,14 +120,14 @@ db, err = store.NewSQLiteStore(cfg.DatabaseURL)
 } else {
 if cfg.DatabaseURL == "" {
 logger.Error("database URL is required in production mode")
-os.Exit(1)
+return fmt.Errorf("database URL is required in production mode")
 }
 logger.Info("using PostgreSQL", slog.String("url", sanitizeDSN(cfg.DatabaseURL)))
 db, err = store.NewPostgresStore(cfg.DatabaseURL)
 }
 if err != nil {
 logger.Error("failed to connect to database", slog.String("error", err.Error()))
-os.Exit(1)
+return fmt.Errorf("database connection: %w", err)
 }
 defer db.Close()
 
@@ -96,7 +135,7 @@ defer db.Close()
 ctx := context.Background()
 if err := db.Migrate(ctx); err != nil {
 logger.Error("failed to run migrations", slog.String("error", err.Error()))
-os.Exit(1)
+return fmt.Errorf("database migrations: %w", err)
 }
 logger.Info("database migrations complete")
 
@@ -282,6 +321,7 @@ if err := httpServer.Shutdown(shutdownCtx); err != nil {
 logger.Error("HTTP shutdown error", slog.String("error", err.Error()))
 }
 logger.Info("Foundry stopped")
+return nil
 }
 
 // sanitizeDSN redacts credentials from a database URL for safe logging.
