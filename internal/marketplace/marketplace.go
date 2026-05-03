@@ -90,7 +90,11 @@ type Registry struct {
 
 // NewRegistry creates a template registry.
 func NewRegistry(store Store, logger *slog.Logger) *Registry {
-	homeDir, _ := os.UserHomeDir()
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		logger.Warn("failed to get user home directory, using temp dir", slog.String("error", err.Error()))
+		homeDir = os.TempDir()
+	}
 	localDir := filepath.Join(homeDir, ".foundry", "templates")
 	return &Registry{
 		store:    store,
