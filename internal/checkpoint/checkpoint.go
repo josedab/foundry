@@ -99,8 +99,14 @@ func (m *Manager) CreateCheckpoint(ctx context.Context, executionID, workflowID 
 			} else {
 				// Store a reference marker
 				ref := map[string]string{"_blob_ref": blobKey}
-				refBytes, _ := json.Marshal(ref)
-				inlineOutputs[stepID] = refBytes
+				refBytes, err := json.Marshal(ref)
+				if err != nil {
+					m.logger.Warn("failed to marshal blob reference, inlining output",
+						slog.String("step_id", stepID), slog.String("error", err.Error()))
+					inlineOutputs[stepID] = output
+				} else {
+					inlineOutputs[stepID] = refBytes
+				}
 			}
 		} else {
 			inlineOutputs[stepID] = output
