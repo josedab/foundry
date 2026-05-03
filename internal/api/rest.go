@@ -2,10 +2,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -13,24 +16,36 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/dashboard"
 	"github.com/foundry-ai/foundry/internal/events"
+	"github.com/foundry-ai/foundry/internal/optimizer"
+	"github.com/foundry-ai/foundry/internal/replay"
+	"github.com/foundry-ai/foundry/internal/streaming"
 )
 
 // RESTServer provides the HTTP/REST API.
 type RESTServer struct {
-	router   *chi.Mux
-	handlers *Handlers
-	eventBus *events.Bus
-	logger   *slog.Logger
+	router        *chi.Mux
+	handlers      *Handlers
+	eventBus      *events.Bus
+	streamHub     *streaming.Hub
+	optimizer     *optimizer.Engine
+	replayManager *replay.ReplayManager
+	logger        *slog.Logger
 }
 
 // NewRESTServer creates a new REST API server.
 func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger) *RESTServer {
 	r := chi.NewRouter()
+	snapStore := replay.NewInMemorySnapshotStore()
+	replayEngine := replay.NewEngine(snapStore, replay.DefaultRetentionPolicy(), logger)
+	debugger := replay.NewDebugger(logger)
 	s := &RESTServer{
-		router:   r,
-		handlers: handlers,
-		eventBus: eventBus,
-		logger:   logger,
+		router:        r,
+		handlers:      handlers,
+		eventBus:      eventBus,
+		streamHub:     streaming.NewHub(0),
+		optimizer:     optimizer.NewEngine(handlers.Store(), logger),
+		replayManager: replay.NewReplayManager(replayEngine, debugger),
+		logger:        logger,
 	}
 	s.setupRoutes()
 	return s
@@ -300,8 +315,111 @@ func (s *RESTServer) listAlerts(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []interface{}{})
 }
 
+func (s *RESTServer) optimizeWorkflow(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid workflow ID format")
+		return
+	}
+	result, err := s.optimizer.Analyze(r.Context(), id)
+	if err != nil {
+		s.logError(r, "optimization analysis failed", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "optimization analysis failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *RESTServer) listAlertRules(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []interface{}{})
+}
+
+func (s *RESTServer) streamLLMOutput(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+
+	stepID := r.URL.Query().Get("step_id")
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, r, http.StatusInternalServerError, "streaming not supported")
+		return
+	}
+
+	sseCtx, sseCancel := context.WithTimeout(r.Context(), 30*time.Minute)
+	defer sseCancel()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	var ch chan streaming.StreamChunk
+	if stepID != "" {
+		ch = s.streamHub.SubscribeStep(id, stepID)
+	} else {
+		ch = s.streamHub.Subscribe(id)
+	}
+	if ch == nil {
+		http.Error(w, "too many stream subscribers", http.StatusTooManyRequests)
+		return
+	}
+	defer func() {
+		if stepID != "" {
+			s.streamHub.UnsubscribeStep(id, stepID, ch)
+		} else {
+			s.streamHub.Unsubscribe(id, ch)
+		}
+	}()
+
+	for {
+		select {
+		case <-sseCtx.Done():
+			return
+		case chunk, ok := <-ch:
+			if !ok {
+				return
+			}
+			data, err := json.Marshal(chunk)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", string(chunk.Type), string(data))
+			flusher.Flush()
+		}
+	}
+}
+
+// StreamHub returns the streaming hub for external wiring.
+func (s *RESTServer) StreamHub() *streaming.Hub {
+	return s.streamHub
+}
+
+func (s *RESTServer) replayExecution(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid execution ID format")
+		return
+	}
+
+	var req replay.ReplayRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		req = replay.ReplayRequest{}
+	}
+	req.ExecutionID = id
+
+	result, err := s.replayManager.CreateReplay(r.Context(), req)
+	if err != nil {
+		s.logError(r, "replay failed", slog.String("error", err.Error()))
+		writeError(w, r, http.StatusInternalServerError, "replay failed")
+		return
+	}
+	writeJSON(w, http.StatusCreated, result)
 }
 
 // logError logs an error with the chi request ID included automatically.

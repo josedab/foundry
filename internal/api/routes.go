@@ -43,10 +43,12 @@ func (s *RESTServer) setupRoutes() {
 			r.Post("/workflows", s.createWorkflow)
 			r.Delete("/workflows/{id}", s.deleteWorkflow)
 			r.Post("/workflows/{workflowID}/run", s.runWorkflow)
+			r.Post("/workflows/{id}/optimize", s.optimizeWorkflow)
 			r.Post("/executions/{id}/cancel", s.cancelExecution)
 			r.Post("/executions/{id}/suspend", s.suspendExecution)
 			r.Post("/executions/{id}/resume", s.resumeExecution)
 			r.Post("/executions/{id}/rerun", s.rerunExecution)
+			r.Post("/executions/{id}/replay", s.replayExecution)
 		})
 
 		// Read-only endpoints (higher throttle to prevent DB pool exhaustion)
@@ -57,6 +59,7 @@ func (s *RESTServer) setupRoutes() {
 			r.Get("/executions/{id}", s.getExecution)
 			r.Get("/executions", s.listExecutions)
 			r.Get("/executions/{id}/events", s.streamEvents)
+			r.Get("/executions/{id}/stream", s.streamLLMOutput)
 
 			// Health / status
 			r.Get("/health", s.health)
