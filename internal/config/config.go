@@ -68,6 +68,13 @@ func (c *Config) validate() {
 			slog.String("value", c.ShutdownTimeout.String()))
 		c.ShutdownTimeout = 30 * time.Second
 	}
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		slog.Warn("invalid log level, using default",
+			slog.String("value", c.LogLevel))
+		c.LogLevel = "info"
+	}
 }
 
 func envStr(key, def string) string {
