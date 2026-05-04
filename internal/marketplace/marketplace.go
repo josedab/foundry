@@ -164,21 +164,23 @@ func (r *Registry) Deploy(ctx context.Context, templateID, outputPath string) er
 		return fmt.Errorf("output path must not contain path traversal")
 	}
 
+	writePath := cleanPath
 	resolvedPath, err := filepath.EvalSymlinks(filepath.Dir(cleanPath))
 	if err == nil {
 		resolvedPath = filepath.Join(resolvedPath, filepath.Base(cleanPath))
 		if strings.Contains(resolvedPath, "..") {
 			return fmt.Errorf("output path must not contain path traversal after symlink resolution")
 		}
+		writePath = resolvedPath
 	}
 
 	// Ensure directory exists
-	dir := filepath.Dir(outputPath)
+	dir := filepath.Dir(writePath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating directory: %w", err)
 	}
 
-	if err := os.WriteFile(outputPath, []byte(t.Definition), 0o644); err != nil {
+	if err := os.WriteFile(writePath, []byte(t.Definition), 0o644); err != nil {
 		return fmt.Errorf("writing template: %w", err)
 	}
 
