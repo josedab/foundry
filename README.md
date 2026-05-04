@@ -1,5 +1,7 @@
 ![CI](https://github.com/foundry-ai/foundry/actions/workflows/ci.yml/badge.svg)
 [![codecov](https://codecov.io/gh/foundry-ai/foundry/branch/main/graph/badge.svg)](https://codecov.io/gh/foundry-ai/foundry)
+[![Go Report Card](https://goreportcard.com/badge/github.com/foundry-ai/foundry)](https://goreportcard.com/report/github.com/foundry-ai/foundry)
+[![License](https://img.shields.io/github/license/foundry-ai/foundry)](LICENSE)
 
 # Foundry
 
