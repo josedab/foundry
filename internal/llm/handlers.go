@@ -21,6 +21,9 @@ func NewStepHandler(registry *Registry, handlerName string) func(ctx context.Con
 	handler := registry.MakeHandler(handlerName)
 
 	return func(ctx context.Context, step model.Step, input []byte) ([]byte, float64, error) {
+		// Delegate to the registry-resolved provider for this handler name.
+		// The provider executes the LLM call and returns a Response with
+		// token counts and cost metadata.
 		resp, err := handler(ctx, step.Config, input)
 		if err != nil {
 			return nil, 0, fmt.Errorf("LLM handler %s: %w", handlerName, err)
@@ -31,6 +34,8 @@ func NewStepHandler(registry *Registry, handlerName string) func(ctx context.Con
 			return nil, 0, fmt.Errorf("marshaling LLM response: %w", err)
 		}
 
+		// Return the cost (USD) from the provider response so the cost tracker
+		// can accumulate it against the workflow's cost_budget.
 		return output, resp.CostUSD, nil
 	}
 }
@@ -46,6 +51,9 @@ func NewStepHandler(registry *Registry, handlerName string) func(ctx context.Con
 //
 // The registerFn callback is typically [engine.Executor.RegisterHandler].
 func RegisterAllHandlers(registry *Registry, registerFn func(string, func(context.Context, model.Step, []byte) ([]byte, float64, error))) {
+	// Collect API keys and base URLs from environment. Providers whose
+	// API key is not set are silently skipped during registration, so
+	// only configured providers become available for routing.
 	envCfg := map[string]string{
 		"OPENAI_API_KEY":    os.Getenv("OPENAI_API_KEY"),
 		"OPENAI_BASE_URL":  os.Getenv("OPENAI_BASE_URL"),
@@ -65,6 +73,9 @@ func RegisterAllHandlers(registry *Registry, registerFn func(string, func(contex
 		"llm.chat",
 	}
 
+	// Register each named handler on the executor. Each handler wraps
+	// NewStepHandler which resolves the provider via the registry and
+	// extracts cost metadata for budget tracking.
 	for _, name := range handlers {
 		registerFn(name, NewStepHandler(registry, name))
 	}
