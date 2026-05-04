@@ -304,6 +304,7 @@ func (s *RESTServer) createStudioSession(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *RESTServer) previewYAML(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var graph dashboard.WorkflowGraph
 	if err := json.NewDecoder(r.Body).Decode(&graph); err != nil {
 		writeError(w, r, http.StatusBadRequest, "invalid graph")
