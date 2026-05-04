@@ -193,7 +193,8 @@ func (r *Router) Emit(ctx context.Context, topic string, payload json.RawMessage
 		return nil, fmt.Errorf("saving event: %w", err)
 	}
 
-	go r.deliver(context.Background(), event)
+	// Use a detached context so delivery continues after the caller returns
+	go r.deliver(context.WithoutCancel(ctx), event)
 
 	return event, nil
 }
