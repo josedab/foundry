@@ -102,6 +102,9 @@ level = slog.LevelInfo
 logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 slog.SetDefault(logger)
 
+// Warn about unknown FOUNDRY_* env vars (possible typos)
+config.WarnUnknownEnvVars(logger)
+
 logger.Info("starting Foundry",
 slog.Bool("dev_mode", cfg.DevMode),
 slog.Int("http_port", cfg.HTTPPort),

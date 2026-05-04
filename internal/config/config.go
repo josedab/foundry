@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -153,4 +154,56 @@ func envDuration(key string, def time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("env %s=%q: not a valid duration", key, v)
 	}
 	return d, nil
+}
+
+// KnownEnvVars returns the list of environment variable names recognized by Foundry.
+func KnownEnvVars() []string {
+	return []string{
+		"FOUNDRY_HTTP_PORT",
+		"FOUNDRY_GRPC_PORT",
+		"FOUNDRY_DEV_MODE",
+		"FOUNDRY_DATABASE_URL",
+		"FOUNDRY_OTLP_ENDPOINT",
+		"FOUNDRY_SHUTDOWN_TIMEOUT",
+		"FOUNDRY_INFERENCE_WORKERS",
+		"FOUNDRY_IO_WORKERS",
+		"FOUNDRY_CPU_WORKERS",
+		"FOUNDRY_HUMAN_APPROVAL_WORKERS",
+		"FOUNDRY_LOG_LEVEL",
+		"FOUNDRY_API_KEY",
+		"FOUNDRY_CORS_ORIGINS",
+	}
+}
+
+// WarnUnknownEnvVars logs a warning for any FOUNDRY_* environment variables that
+// are not in the known set (excluding FOUNDRY_SECRET_* which are user-defined).
+func WarnUnknownEnvVars(logger *slog.Logger) {
+	known := make(map[string]bool, len(KnownEnvVars()))
+	for _, k := range KnownEnvVars() {
+		known[k] = true
+	}
+	for _, env := range os.Environ() {
+		key := env
+		if idx := indexOf(env, '='); idx >= 0 {
+			key = env[:idx]
+		}
+		if len(key) > 8 && key[:8] == "FOUNDRY_" {
+			// FOUNDRY_SECRET_* vars are user-defined secrets, not config typos
+			if len(key) > 15 && key[:15] == "FOUNDRY_SECRET_" {
+				continue
+			}
+			if !known[key] {
+				logger.Warn("unknown FOUNDRY_* environment variable (possible typo?)", slog.String("key", key))
+			}
+		}
+	}
+}
+
+func indexOf(s string, c byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
 }

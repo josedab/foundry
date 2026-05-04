@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -246,5 +248,31 @@ func TestLoad_RejectsInvalidEnvVar(t *testing.T) {
 	_, err := Load()
 	if err == nil {
 		t.Fatal("expected error for FOUNDRY_HTTP_PORT=banana")
+	}
+}
+
+func TestWarnUnknownEnvVars(t *testing.T) {
+	os.Setenv("FOUNDRY_DEV_MOD", "true") // typo of FOUNDRY_DEV_MODE
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_DEV_MOD") })
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	WarnUnknownEnvVars(logger)
+
+	if !bytes.Contains(buf.Bytes(), []byte("FOUNDRY_DEV_MOD")) {
+		t.Errorf("expected warning about FOUNDRY_DEV_MOD, got: %s", buf.String())
+	}
+}
+
+func TestWarnUnknownEnvVars_IgnoresSecrets(t *testing.T) {
+	os.Setenv("FOUNDRY_SECRET_MY_KEY", "val")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_SECRET_MY_KEY") })
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	WarnUnknownEnvVars(logger)
+
+	if bytes.Contains(buf.Bytes(), []byte("FOUNDRY_SECRET_MY_KEY")) {
+		t.Error("should not warn about FOUNDRY_SECRET_* variables")
 	}
 }
