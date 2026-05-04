@@ -1,4 +1,9 @@
+# Foundry Docker Compose configuration
+# Runs the Foundry server with a PostgreSQL database backend.
+# Usage: docker compose up -d
 services:
+  # Main Foundry API server. Connects to PostgreSQL for persistent storage.
+  # Add LLM provider keys (OPENAI_API_KEY, etc.) to environment for inference.
   foundry:
     build: .
     ports:
@@ -13,6 +18,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # PostgreSQL database for workflow and execution persistence.
+  # Data is stored in the pgdata named volume to survive container restarts.
   postgres:
     image: postgres:16-alpine
     environment:
