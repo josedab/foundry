@@ -114,7 +114,7 @@ type SyncResult struct {
 type RuntimeConfig struct {
 	DeviceName       string        `json:"device_name"`
 	ServerURL        string        `json:"server_url"`
-	APIKey           string        `json:"api_key,omitempty"`
+	APIKey           string        `json:"-"`
 	OllamaURL        string        `json:"ollama_url"`
 	StoragePath      string        `json:"storage_path"` // SQLite path
 	SyncInterval     time.Duration `json:"sync_interval"`

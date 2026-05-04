@@ -17,7 +17,7 @@ import (
 type Namespace struct {
 	ID                  string    `json:"id"`
 	Name                string    `json:"name"`
-	APIKey              string    `json:"api_key,omitempty"`
+	APIKey              string    `json:"-"`
 	MaxConcurrentExecs  int       `json:"max_concurrent_execs"`
 	MaxCostBudget       float64   `json:"max_cost_budget"`
 	MaxWorkflows        int       `json:"max_workflows"`

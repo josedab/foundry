@@ -21,7 +21,7 @@ type Tenant struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Plan        Plan      `json:"plan"`
-	APIKey      string    `json:"api_key"`
+	APIKey      string    `json:"-"`
 	SSOProvider string    `json:"sso_provider,omitempty"`
 	SSODomain   string    `json:"sso_domain,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`

@@ -571,7 +571,7 @@ type VectorStoreAdapter interface {
 
 // PineconeConfig configures the Pinecone vector store adapter.
 type PineconeConfig struct {
-	APIKey      string `yaml:"api_key" json:"api_key"`
+	APIKey      string `yaml:"api_key" json:"-"`
 	Environment string `yaml:"environment" json:"environment"`
 	IndexName   string `yaml:"index_name" json:"index_name"`
 	Namespace   string `yaml:"namespace,omitempty" json:"namespace,omitempty"`
@@ -629,7 +629,7 @@ func (p *PineconeAdapter) Count(_ context.Context, namespace string) (int, error
 // WeaviateConfig configures the Weaviate vector store adapter.
 type WeaviateConfig struct {
 	Host      string `yaml:"host" json:"host"`
-	APIKey    string `yaml:"api_key,omitempty" json:"api_key,omitempty"`
+	APIKey    string `yaml:"api_key,omitempty" json:"-"`
 	ClassName string `yaml:"class_name" json:"class_name"`
 }
 
@@ -689,7 +689,7 @@ func (w *WeaviateAdapter) Count(_ context.Context, namespace string) (int, error
 type QdrantConfig struct {
 	Host           string `yaml:"host" json:"host"`
 	Port           int    `yaml:"port" json:"port"`
-	APIKey         string `yaml:"api_key,omitempty" json:"api_key,omitempty"`
+	APIKey         string `yaml:"api_key,omitempty" json:"-"`
 	CollectionName string `yaml:"collection_name" json:"collection_name"`
 }
 
