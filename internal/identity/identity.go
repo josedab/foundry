@@ -373,8 +373,8 @@ func (m *Manager) CreateSession(userID, ipAddress, userAgent string) (*Session, 
 
 // ValidateSession checks if a session token is valid and returns the user.
 func (m *Manager) ValidateSession(token string) (*User, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	for _, session := range m.sessions {
 		if session.Token == token {
@@ -442,8 +442,8 @@ func (m *Manager) CreateAPIKey(userID, name string, scopes []APIScope, namespace
 
 // ValidateAPIKey validates an API key and returns the associated user.
 func (m *Manager) ValidateAPIKey(rawKey string) (*User, *APIKey, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	keyHash := hashKey(rawKey)
 	keyID, ok := m.apiKeysByHash[keyHash]
