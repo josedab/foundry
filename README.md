@@ -311,6 +311,34 @@ See each SDK's README for detailed usage and examples.
 | `GET` | `/api/v1/studio/palette` | Get available step types for Studio |
 | `GET` | `/api/v1/alerts` | List active alerts |
 | `GET` | `/api/v1/alerts/rules` | List alerting rules |
+| `GET` | `/api/v1/cloud/usage` | Cloud usage metrics |
+| `GET` | `/api/v1/cloud/plans` | Available cloud plans |
+| `POST` | `/api/v1/eval/benchmark` | Run evaluation benchmark |
+| `GET` | `/api/v1/eval/datasets` | List evaluation datasets |
+| `GET` | `/api/v1/eval/history/{workflowId}` | Evaluation history for a workflow |
+| `POST` | `/api/v1/events/topics` | Create an event topic |
+| `GET` | `/api/v1/events/topics` | List event topics |
+| `POST` | `/api/v1/events/topics/{name}/publish` | Publish event to a topic |
+| `POST` | `/api/v1/executions/{id}/checkpoint` | Create execution checkpoint |
+| `GET` | `/api/v1/executions/{id}/dag` | Get execution DAG |
+| `GET` | `/api/v1/executions/{id}/inspect/{stepId}` | Inspect a step in an execution |
+| `POST` | `/api/v1/gitops/repos` | Add a GitOps repository |
+| `GET` | `/api/v1/gitops/repos` | List GitOps repositories |
+| `POST` | `/api/v1/migrate/temporal` | Migrate from Temporal |
+| `POST` | `/api/v1/migrate/import` | Import from external format |
+| `GET` | `/api/v1/migrate/formats` | List supported import formats |
+| `POST` | `/api/v1/multimodal/detect` | Detect input modality |
+| `GET` | `/api/v1/multimodal/providers` | List multimodal providers |
+| `POST` | `/api/v1/optimizer/route` | Route through optimizer |
+| `GET` | `/api/v1/optimizer/savings` | Get optimizer cost savings |
+| `POST` | `/api/v1/prompts/lint` | Lint a prompt template |
+| `POST` | `/api/v1/prompts/preview` | Preview rendered prompt |
+| `GET` | `/api/v1/prompts/templates` | List prompt templates |
+| `GET` | `/api/v1/templates/library` | List step library entries |
+| `POST` | `/api/v1/templates/resolve` | Resolve template with parameters |
+| `POST` | `/api/v1/webhooks/inbound` | Create inbound webhook endpoint |
+| `GET` | `/api/v1/webhooks/inbound` | List inbound webhook endpoints |
+| `POST` | `/webhooks/*` | Handle inbound webhook (no auth) |
 | `GET` | `/api/docs` | OpenAPI specification |
 | `GET` | `/dashboard` | Embedded web dashboard |
 | `GET` | `/metrics` | Prometheus metrics |
@@ -595,33 +623,64 @@ All configuration is via environment variables:
 foundry/
 ├── cmd/foundry/          # Server entrypoint
 ├── internal/
+│   ├── agentloop/        # Multi-agent orchestration
 │   ├── api/              # REST API handlers & middleware
 │   ├── approval/         # Human-in-the-loop approval flows
 │   ├── audit/            # Audit logging
+│   ├── capacity/         # Adaptive capacity management & auto-scaling
+│   ├── chaos/            # Fault injection for resilience testing
 │   ├── checkpoint/       # Execution checkpoint & replay
+│   ├── choreography/     # Event-driven workflow communication (saga pattern)
+│   ├── cli/              # Command-line interface
+│   ├── cloud/            # Foundry Cloud SaaS control plane
+│   ├── compliance/       # PII detection & regulatory audit trails
+│   ├── composition/      # Reusable, parameterized workflow templates
 │   ├── config/           # Configuration loading
+│   ├── configutil/       # Type-safe config map helpers
 │   ├── cost/             # Cost tracking & budget enforcement
 │   ├── dag/              # DAG engine (cycle detection, dependency resolution)
 │   ├── dashboard/        # Embedded web dashboard (SPA)
 │   ├── distributed/      # Distributed execution support
+│   ├── edge/             # Edge device execution runtime
 │   ├── engine/           # Scheduler & executor
 │   ├── ensemble/         # Ensemble model orchestration
+│   ├── eval/             # LLM output evaluation framework
 │   ├── events/           # Event system (pub/sub)
 │   ├── federation/       # Federated workflow execution
+│   ├── gitops/           # GitOps deployment engine
+│   ├── grpcapi/          # gRPC server & streaming
 │   ├── guardrails/       # Input/output guardrails
+│   ├── handlers/         # Built-in step handlers (HTTP, data, notifications)
+│   ├── idempotency/      # Exactly-once execution semantics
+│   ├── identity/         # SSO, RBAC, API key management
+│   ├── importbridge/     # External workflow format converter
+│   ├── k8s/              # Kubernetes operator & CRDs
 │   ├── llm/              # Built-in LLM providers (OpenAI, Anthropic, Google, Ollama)
 │   ├── marketplace/      # Workflow marketplace
 │   ├── memory/           # Execution memory / context management
+│   ├── migrate/          # Workflow migration from Temporal/Airflow
 │   ├── model/            # Domain types (workflow, execution, step)
+│   ├── multimodal/       # Image, audio, video inference support
 │   ├── namespace/        # Multi-tenant namespace isolation
+│   ├── nlworkflow/       # Natural language workflow builder
 │   ├── observability/    # Prometheus metrics
+│   ├── optimizer/        # AI-powered workflow optimization
 │   ├── parser/           # YAML workflow parser & validator
-│   ├── plugin/           # Plugin system
+│   ├── plugin/           # WASM-based plugin system
+│   ├── prompt/           # Prompt engineering workspace
+│   ├── ratelimit/        # Per-provider rate limiting & circuit breaking
+│   ├── region/           # Multi-region execution & data residency
+│   ├── replay/           # Time-travel debugging & execution replay
 │   ├── routing/          # Model routing & load balancing
 │   ├── schedule/         # Cron-like workflow scheduling
 │   ├── secrets/          # Secrets management
 │   ├── store/            # SQLite & PostgreSQL backends
+│   ├── streaming/        # Real-time LLM token streaming (SSE)
 │   ├── telemetry/        # OpenTelemetry setup
+│   ├── template/         # Step config variable resolution
+│   ├── testing/          # Workflow testing framework
+│   ├── versioning/       # Workflow version management & canary routing
+│   ├── webhooks/         # Webhook callbacks with retry & HMAC verification
 │   └── worker/           # Worker pool management
 ├── pkg/sdk/              # Go SDK (client + workflow builder)
 ├── sdks/
@@ -635,6 +694,20 @@ foundry/
 ```
 
 > **Deep dive:** See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle, state machines, and sequence diagrams.
+
+## Documentation
+
+Full documentation is available in the [`website/docs/`](website/docs/) directory and on the documentation site:
+
+| Section | Topics |
+|---------|--------|
+| **Getting Started** | [Introduction](website/docs/intro.md) · [Getting Started Guide](website/docs/getting-started.md) |
+| **Core Concepts** | [Workflows](website/docs/core-concepts/workflows.md) · [Step Types](website/docs/core-concepts/step-types.md) · [Template Variables](website/docs/core-concepts/template-variables.md) · [Secrets](website/docs/core-concepts/secrets.md) |
+| **Guides** | [Deployment](website/docs/guides/deployment.md) · [Observability](website/docs/guides/observability.md) · [Custom Step Handlers](website/docs/guides/custom-step-handlers.md) |
+| **API Reference** | [REST API](website/docs/api-reference/rest-api.md) · [Python SDK](website/docs/api-reference/python-sdk.md) · [TypeScript SDK](website/docs/api-reference/typescript-sdk.md) |
+| **SDKs** | [SDK Overview](website/docs/sdks/index.md) · [Go SDK](website/docs/sdks/go-sdk.md) |
+| **Community** | [Contributing](website/docs/community/contributing.md) · [Code of Conduct](website/docs/community/code-of-conduct.md) |
+| **Changelog** | [Changelog](website/docs/changelog.md) |
 
 ## Development
 
