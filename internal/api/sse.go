@@ -29,19 +29,19 @@ func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 	sseCtx, sseCancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer sseCancel()
 
+	ch := s.eventBus.Subscribe(id)
+	if ch == nil {
+		writeError(w, r, http.StatusTooManyRequests, "too many subscribers for this execution")
+		return
+	}
+	defer s.eventBus.Unsubscribe(id, ch)
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
-
-	ch := s.eventBus.Subscribe(id)
-	if ch == nil {
-		http.Error(w, "too many subscribers for this execution", http.StatusTooManyRequests)
-		return
-	}
-	defer s.eventBus.Unsubscribe(id, ch)
 
 	for {
 		select {
