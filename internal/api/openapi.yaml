@@ -247,6 +247,148 @@ paths:
         "200":
           description: Cost breakdown
 
+  /api/v1/workflows/{id}/optimize:
+    post:
+      summary: Optimize a workflow definition
+      operationId: optimizeWorkflow
+      tags: [Workflows]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Optimized workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/rerun:
+    post:
+      summary: Re-run a completed or failed execution
+      operationId: rerunExecution
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "201":
+          description: New execution started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/replay:
+    post:
+      summary: Replay an execution from a checkpoint
+      operationId: replayExecution
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "201":
+          description: Replay started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/stream:
+    get:
+      summary: Stream LLM output tokens (SSE)
+      operationId: streamLLMOutput
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: SSE stream of LLM output tokens
+          content:
+            text/event-stream: {}
+
+  /api/v1/studio/sessions:
+    post:
+      summary: Create a Workflow Studio session
+      operationId: createStudioSession
+      tags: [Studio]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Session name
+      responses:
+        "201":
+          description: Studio session created
+
+  /api/v1/studio/preview-yaml:
+    post:
+      summary: Preview YAML from a Studio graph
+      operationId: previewYAML
+      tags: [Studio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Studio graph definition
+      responses:
+        "200":
+          description: Generated YAML preview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  yaml:
+                    type: string
+
+  /api/v1/studio/palette:
+    get:
+      summary: Get available step types for Studio
+      operationId: getStepPalette
+      tags: [Studio]
+      responses:
+        "200":
+          description: Available step types and handlers
+
+  /api/v1/alerts:
+    get:
+      summary: List active alerts
+      operationId: listAlerts
+      tags: [Alerts]
+      responses:
+        "200":
+          description: List of active alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
+
+  /api/v1/alerts/rules:
+    get:
+      summary: List alerting rules
+      operationId: listAlertRules
+      tags: [Alerts]
+      responses:
+        "200":
+          description: List of alerting rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
+
   /api/v1/schedules:
     get:
       summary: List schedules
