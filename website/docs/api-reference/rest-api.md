@@ -24,8 +24,16 @@ Foundry exposes a RESTful API for managing workflows and executions.
 | `GET` | `/api/v1/executions/{id}/events` | Stream execution events (SSE) |
 | `GET` | `/api/v1/executions/{id}/timeline` | Get execution timeline |
 | `GET` | `/api/v1/executions/{id}/cost-breakdown` | Get per-step cost breakdown |
+| `POST` | `/api/v1/workflows/{id}/optimize` | Optimize workflow definition |
+| `POST` | `/api/v1/executions/{id}/replay` | Replay execution from checkpoint |
+| `GET` | `/api/v1/executions/{id}/stream` | Stream LLM output tokens (SSE) |
 | `GET` | `/api/v1/schedules` | List schedules |
 | `GET` | `/api/v1/schedules/{id}` | Get schedule |
+| `POST` | `/api/v1/studio/sessions` | Create a Workflow Studio session |
+| `POST` | `/api/v1/studio/preview-yaml` | Preview YAML from Studio graph |
+| `GET` | `/api/v1/studio/palette` | Get available step types for Studio |
+| `GET` | `/api/v1/alerts` | List active alerts |
+| `GET` | `/api/v1/alerts/rules` | List alerting rules |
 | `GET` | `/api/v1/health` | Health check |
 | `GET` | `/api/v1/stats` | Worker pool stats |
 | `GET` | `/metrics` | Prometheus metrics |

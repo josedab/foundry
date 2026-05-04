@@ -301,8 +301,16 @@ See each SDK's README for detailed usage and examples.
 | `GET` | `/api/v1/executions/{id}/events` | SSE stream of real-time execution events |
 | `GET` | `/api/v1/executions/{id}/timeline` | Execution timeline (time-travel debugging) |
 | `GET` | `/api/v1/executions/{id}/cost-breakdown` | Per-step cost breakdown |
+| `POST` | `/api/v1/workflows/{id}/optimize` | Optimize workflow definition |
+| `POST` | `/api/v1/executions/{id}/replay` | Replay execution from checkpoint |
+| `GET` | `/api/v1/executions/{id}/stream` | Stream LLM output tokens (SSE) |
 | `GET` | `/api/v1/schedules` | List schedules |
 | `GET` | `/api/v1/schedules/{id}` | Get schedule by ID |
+| `POST` | `/api/v1/studio/sessions` | Create a Workflow Studio session |
+| `POST` | `/api/v1/studio/preview-yaml` | Preview YAML from Studio graph |
+| `GET` | `/api/v1/studio/palette` | Get available step types for Studio |
+| `GET` | `/api/v1/alerts` | List active alerts |
+| `GET` | `/api/v1/alerts/rules` | List alerting rules |
 | `GET` | `/api/docs` | OpenAPI specification |
 | `GET` | `/dashboard` | Embedded web dashboard |
 | `GET` | `/metrics` | Prometheus metrics |
