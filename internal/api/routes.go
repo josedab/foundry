@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -34,6 +35,8 @@ func (s *RESTServer) setupRoutes() {
 		// API key authentication (when FOUNDRY_API_KEY is set)
 		if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
 			r.Use(apiKeyAuth(apiKey))
+		} else {
+			slog.Warn("FOUNDRY_API_KEY is not set: all API endpoints are publicly accessible with no authentication")
 		}
 
 		// Rate limit mutation endpoints
