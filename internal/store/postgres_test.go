@@ -18,7 +18,7 @@ func newTestPostgresStore(t *testing.T) *PostgresStore {
 		t.Skip("FOUNDRY_TEST_POSTGRES_URL not set; skipping PostgreSQL integration test")
 	}
 
-	s, err := NewPostgresStore(connStr)
+	s, err := NewPostgresStore(context.Background(), connStr)
 	if err != nil {
 		t.Fatalf("NewPostgresStore: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestPostgres_ConnectionPooling(t *testing.T) {
 		t.Skip("FOUNDRY_TEST_POSTGRES_URL not set")
 	}
 
-	s, err := NewPostgresStore(connStr)
+	s, err := NewPostgresStore(context.Background(), connStr)
 	if err != nil {
 		t.Fatalf("NewPostgresStore: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestPostgres_ConnectionPooling(t *testing.T) {
 }
 
 func TestPostgres_NewPostgresStore_InvalidConnStr(t *testing.T) {
-	_, err := NewPostgresStore("postgres://invalid:invalid@localhost:1/nonexistent?connect_timeout=1")
+	_, err := NewPostgresStore(context.Background(), "postgres://invalid:invalid@localhost:1/nonexistent?connect_timeout=1")
 	if err == nil {
 		t.Fatal("expected error for invalid connection string")
 	}

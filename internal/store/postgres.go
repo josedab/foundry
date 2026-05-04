@@ -15,7 +15,7 @@ type PostgresStore struct {
 }
 
 // NewPostgresStore connects to PostgreSQL.
-func NewPostgresStore(connStr string) (*PostgresStore, error) {
+func NewPostgresStore(ctx context.Context, connStr string) (*PostgresStore, error) {
 	db, err := sql.Open("pgx", connStr)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to postgres: %w", err)
@@ -26,9 +26,9 @@ func NewPostgresStore(connStr string) (*PostgresStore, error) {
 	db.SetConnMaxIdleTime(3 * time.Minute)
 
 	// Verify connectivity with a timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
+	if err := db.PingContext(pingCtx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("pinging postgres: %w", err)
 	}
