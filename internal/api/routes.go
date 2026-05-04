@@ -50,6 +50,8 @@ func (s *RESTServer) setupRoutes() {
 			r.Post("/executions/{id}/resume", s.resumeExecution)
 			r.Post("/executions/{id}/rerun", s.rerunExecution)
 			r.Post("/executions/{id}/replay", s.replayExecution)
+			r.Post("/studio/sessions", s.createStudioSession)
+			r.Post("/studio/preview-yaml", s.previewYAML)
 		})
 
 		// Read-only endpoints (higher throttle to prevent DB pool exhaustion)
@@ -76,8 +78,6 @@ func (s *RESTServer) setupRoutes() {
 
 			// Workflow Studio API
 			r.Get("/studio/palette", s.getStepPalette)
-			r.Post("/studio/sessions", s.createStudioSession)
-			r.Post("/studio/preview-yaml", s.previewYAML)
 
 			// Observability alerting
 			r.Get("/alerts", s.listAlerts)
@@ -107,6 +107,13 @@ func (s *RESTServer) setupRoutes() {
 		r.Mount("/dashboard/", http.StripPrefix("/dashboard/", dashboard.Handler(s.logger)))
 	}
 
-	// OpenAPI spec
-	r.Get("/api/docs", serveOpenAPISpec)
+	// OpenAPI spec (behind API key auth if configured)
+	if apiKey := os.Getenv("FOUNDRY_API_KEY"); apiKey != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(apiKeyAuth(apiKey))
+			r.Get("/api/docs", serveOpenAPISpec)
+		})
+	} else {
+		r.Get("/api/docs", serveOpenAPISpec)
+	}
 }
