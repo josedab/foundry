@@ -1,3 +1,5 @@
+// Package llm provides LLM step handlers for built-in providers (OpenAI,
+// Anthropic, Google, Ollama) and a generic handler for custom endpoints.
 package llm
 
 import (
@@ -9,7 +11,12 @@ import (
 	"github.com/foundry-ai/foundry/internal/model"
 )
 
-// NewStepHandler creates a step handler function for a given handler name.
+// NewStepHandler creates a step handler function for a given LLM handler name.
+// The returned function conforms to the executor's StepHandler signature and
+// delegates to the [Registry] to resolve the appropriate LLM provider.
+//
+// The handler marshals the LLM response to JSON and extracts the cost (USD)
+// from the response metadata for budget tracking.
 func NewStepHandler(registry *Registry, handlerName string) func(ctx context.Context, step model.Step, input []byte) ([]byte, float64, error) {
 	handler := registry.MakeHandler(handlerName)
 
@@ -28,7 +35,16 @@ func NewStepHandler(registry *Registry, handlerName string) func(ctx context.Con
 	}
 }
 
-// RegisterAllHandlers registers all LLM step handlers on the executor.
+// RegisterAllHandlers registers all built-in LLM step handlers on the executor.
+// It reads API keys and base URLs from environment variables, initializes the
+// provider registry with defaults, and registers handlers for:
+//   - openai.chat: OpenAI chat completions (requires OPENAI_API_KEY)
+//   - anthropic.chat: Anthropic messages API (requires ANTHROPIC_API_KEY)
+//   - google.chat: Google AI chat (requires GOOGLE_API_KEY)
+//   - ollama.chat: Ollama local inference (requires OLLAMA_BASE_URL)
+//   - llm.chat: Generic handler that routes based on step config
+//
+// The registerFn callback is typically [engine.Executor.RegisterHandler].
 func RegisterAllHandlers(registry *Registry, registerFn func(string, func(context.Context, model.Step, []byte) ([]byte, float64, error))) {
 	envCfg := map[string]string{
 		"OPENAI_API_KEY":    os.Getenv("OPENAI_API_KEY"),
