@@ -307,10 +307,16 @@ func (m *InboundWebhookManager) transformPayload(payload json.RawMessage, transf
 	return payload, nil
 }
 
-// recordRequest appends a request to the audit log.
+const maxRequestLogSize = 10000
+
+// recordRequest appends a request to the audit log, capping at maxRequestLogSize entries.
 func (m *InboundWebhookManager) recordRequest(req *InboundRequest) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if len(m.requests) >= maxRequestLogSize {
+		// Drop the oldest entry to make room
+		m.requests = m.requests[1:]
+	}
 	m.requests = append(m.requests, *req)
 }
 
