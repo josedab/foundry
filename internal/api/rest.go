@@ -15,27 +15,43 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	"github.com/foundry-ai/foundry/internal/cloud"
+	"github.com/foundry-ai/foundry/internal/composition"
 	"github.com/foundry-ai/foundry/internal/dashboard"
 	"github.com/foundry-ai/foundry/internal/events"
+	"github.com/foundry-ai/foundry/internal/gitops"
+	"github.com/foundry-ai/foundry/internal/llm"
 	"github.com/foundry-ai/foundry/internal/optimizer"
+	"github.com/foundry-ai/foundry/internal/prompt"
 	"github.com/foundry-ai/foundry/internal/replay"
 	"github.com/foundry-ai/foundry/internal/streaming"
+	"github.com/foundry-ai/foundry/internal/webhooks"
 )
 
 // RESTServer provides the HTTP/REST API.
 type RESTServer struct {
-	router        *chi.Mux
-	handlers      *Handlers
-	eventBus      *events.Bus
-	streamHub     *streaming.Hub
-	optimizer     *optimizer.Engine
-	replayManager *replay.ReplayManager
-	logger        *slog.Logger
-	devMode       bool
+	router            *chi.Mux
+	handlers          *Handlers
+	eventBus          *events.Bus
+	streamHub         *streaming.Hub
+	llmRegistry       *llm.Registry
+	optimizer         *optimizer.Engine
+	replayManager     *replay.ReplayManager
+	visualDebugger    *replay.VisualDebugger
+	adaptiveOptimizer *optimizer.AdaptiveOptimizer
+	gitopsController  *gitops.Controller
+	eventMesh         *webhooks.EventMesh
+	promptIDE         *prompt.IDE
+	compositionLib    *composition.StepLibrary
+	metering          *cloud.MeteringEngine
+	freeTier          *cloud.FreeTierManager
+	webhookInbound    *webhooks.InboundWebhookManager
+	logger            *slog.Logger
+	devMode           bool
 }
 
 // NewRESTServer creates a new REST API server.
-func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger, devMode bool) *RESTServer {
+func NewRESTServer(handlers *Handlers, eventBus *events.Bus, llmReg *llm.Registry, logger *slog.Logger, devMode bool) *RESTServer {
 	r := chi.NewRouter()
 	snapStore := replay.NewInMemorySnapshotStore()
 	replayEngine := replay.NewEngine(snapStore, replay.DefaultRetentionPolicy(), logger)
@@ -45,18 +61,65 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 		handlers:      handlers,
 		eventBus:      eventBus,
 		streamHub:     streaming.NewHub(0),
+		llmRegistry:   llmReg,
 		optimizer:     optimizer.NewEngine(handlers.Store(), logger),
 		replayManager: replay.NewReplayManager(replayEngine, debugger),
-		logger:        logger,
-		devMode:       devMode,
+		visualDebugger: replay.NewVisualDebugger(replayEngine, debugger, logger),
+		adaptiveOptimizer: optimizer.NewAdaptiveOptimizer(
+			optimizer.RoutingPolicy{Strategy: optimizer.StrategyBalanced, QualityFloor: 0.7},
+			optimizer.QualityGuardrail{MinQuality: 0.7, WindowSize: 100, FailureThreshold: 10},
+			optimizer.RouterConfig{QualityThreshold: 0.7, MaxCostUSD: 1.0},
+			logger,
+		),
+		gitopsController: gitops.NewController(gitops.RollbackPolicy{
+			ErrorRateThreshold:   0.05,
+			LatencyThreshold:     2 * time.Second,
+			EvaluationWindow:     5 * time.Minute,
+			MinEvaluationSamples: 10,
+		}, logger),
+		eventMesh:      webhooks.NewEventMesh(logger),
+		promptIDE:      prompt.NewIDE(prompt.NewRegistry()),
+		compositionLib: composition.NewStepLibrary(),
+		metering:       cloud.NewMeteringEngine(logger),
+		freeTier:       cloud.NewFreeTierManager(logger),
+		webhookInbound: webhooks.NewInboundWebhookManager(logger),
+		logger:         logger,
+		devMode:        devMode,
 	}
 	s.setupRoutes()
+
+	// Wire inbound webhook trigger to workflow execution
+	s.webhookInbound.SetTriggerHandler(func(workflowID string, payload json.RawMessage) error {
+		_, err := handlers.RunWorkflow(context.Background(), workflowID, payload)
+		return err
+	})
+
 	return s
 }
 
 // Router returns the chi router for use with http.Server.
 func (s *RESTServer) Router() http.Handler {
 	return s.router
+}
+
+// Metering returns the metering engine for external integration.
+func (s *RESTServer) Metering() *cloud.MeteringEngine {
+	return s.metering
+}
+
+// AdaptiveOptimizer returns the adaptive optimizer for step execution integration.
+func (s *RESTServer) AdaptiveOptimizer() *optimizer.AdaptiveOptimizer {
+	return s.adaptiveOptimizer
+}
+
+// ReplayEngine returns the replay engine for snapshot recording.
+func (s *RESTServer) ReplayEngine() *replay.Engine {
+	return s.visualDebugger.Engine()
+}
+
+// GitOpsController returns the GitOps controller for lifecycle management.
+func (s *RESTServer) GitOpsController() *gitops.Controller {
+	return s.gitopsController
 }
 
 // maxBodySize is the maximum allowed request body size (1 MB).
@@ -126,6 +189,16 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid workflow ID format")
 		return
 	}
+
+	// Enforce metering rate limits for registered cloud tenants
+	tenantID := cloud.TenantFromContext(r.Context())
+	if tenantID != "" {
+		if err := s.metering.CheckRateLimit(r.Context(), tenantID, cloud.UsageTypeAPICalls); err != nil {
+			writeError(w, r, http.StatusTooManyRequests, err.Error())
+			return
+		}
+	}
+
 	var req struct {
 		Input json.RawMessage `json:"input,omitempty"`
 	}
@@ -143,6 +216,12 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
+
+	// Record usage event for cloud tenants
+	if tenantID != "" {
+		_, _ = s.metering.RecordEvent(r.Context(), tenantID, cloud.UsageTypeAPICalls, 1, workflowID)
+	}
+
 	writeJSON(w, http.StatusCreated, exec)
 }
 
