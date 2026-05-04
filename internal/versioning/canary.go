@@ -227,8 +227,10 @@ func (hm *HealthMonitor) triggerRollback(workflowName, fromVersion string, polic
 
 // GradualRollout manages incremental traffic shifting for canary deployments.
 type GradualRollout struct {
+	mu       sync.Mutex
 	store    *VersionStore
 	monitor  *HealthMonitor
+	plans    map[string]*RolloutPlan // workflow name → active plan
 	logger   *slog.Logger
 }
 
@@ -237,6 +239,7 @@ func NewGradualRollout(store *VersionStore, monitor *HealthMonitor, logger *slog
 	return &GradualRollout{
 		store:   store,
 		monitor: monitor,
+		plans:   make(map[string]*RolloutPlan),
 		logger:  logger,
 	}
 }
@@ -282,17 +285,40 @@ func (gr *GradualRollout) StartRollout(workflowName, newVersion, stableVersion s
 		slog.String("new_version", newVersion),
 		slog.Float64("initial_weight", plan.Stages[0]))
 
+	gr.mu.Lock()
+	gr.plans[workflowName] = plan
+	gr.mu.Unlock()
+
 	return plan, nil
 }
 
-// AdvanceStage moves to the next rollout stage.
-func (gr *GradualRollout) AdvanceStage(plan *RolloutPlan) error {
+// AdvanceStage moves to the next rollout stage for the given workflow.
+func (gr *GradualRollout) AdvanceStage(workflowName string) (*RolloutPlan, error) {
+	gr.mu.Lock()
+	defer gr.mu.Unlock()
+
+	plan, ok := gr.plans[workflowName]
+	if !ok {
+		return nil, fmt.Errorf("no active rollout for %s", workflowName)
+	}
+
 	if plan.CurrentStage >= len(plan.Stages)-1 {
-		return fmt.Errorf("already at final stage")
+		return nil, fmt.Errorf("already at final stage")
 	}
 
 	plan.CurrentStage++
-	return gr.applyStage(plan)
+	if err := gr.applyStage(plan); err != nil {
+		plan.CurrentStage-- // revert on failure
+		return nil, err
+	}
+	return plan, nil
+}
+
+// GetPlan returns the active rollout plan for a workflow, or nil if none exists.
+func (gr *GradualRollout) GetPlan(workflowName string) *RolloutPlan {
+	gr.mu.Lock()
+	defer gr.mu.Unlock()
+	return gr.plans[workflowName]
 }
 
 func (gr *GradualRollout) applyStage(plan *RolloutPlan) error {

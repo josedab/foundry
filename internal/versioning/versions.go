@@ -165,6 +165,13 @@ func (vs *VersionStore) RouteCanary(workflowName string) (string, error) {
 	return config.Versions[len(config.Versions)-1].WorkflowID, nil
 }
 
+// GetCanary returns the canary config for a workflow, or nil if none is set.
+func (vs *VersionStore) GetCanary(workflowName string) *CanaryConfig {
+	vs.mu.RLock()
+	defer vs.mu.RUnlock()
+	return vs.canaries[workflowName]
+}
+
 // RemoveCanary removes canary routing, reverting to latest version.
 func (vs *VersionStore) RemoveCanary(workflowName string) {
 	vs.mu.Lock()

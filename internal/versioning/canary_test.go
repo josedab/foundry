@@ -95,17 +95,18 @@ func TestGradualRollout_Stages(t *testing.T) {
 
 	// Advance through stages
 	for i := 0; i < 4; i++ {
-		if err := gr.AdvanceStage(plan); err != nil {
+		if _, err := gr.AdvanceStage(plan.WorkflowName); err != nil {
 			t.Fatalf("stage %d advance failed: %v", i+1, err)
 		}
 	}
 
-	if plan.CurrentStage != 4 {
-		t.Fatalf("expected stage 4, got %d", plan.CurrentStage)
+	updatedPlan := gr.GetPlan(plan.WorkflowName)
+	if updatedPlan.CurrentStage != 4 {
+		t.Fatalf("expected stage 4, got %d", updatedPlan.CurrentStage)
 	}
 
 	// Should fail at final stage
-	if err := gr.AdvanceStage(plan); err == nil {
+	if _, err := gr.AdvanceStage(plan.WorkflowName); err == nil {
 		t.Fatal("expected error at final stage")
 	}
 }
