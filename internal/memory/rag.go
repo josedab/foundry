@@ -1,5 +1,14 @@
-// Package memory - RAG pipeline with pluggable vector store adapters,
-// automatic chunking, embedding generation, TTL, and namespace scoping.
+// Package memory implements a Retrieval-Augmented Generation (RAG) pipeline
+// with pluggable vector store adapters, automatic document chunking, embedding
+// generation, TTL-based expiration, and namespace scoping for multi-tenant isolation.
+//
+// The pipeline follows the standard RAG flow: chunk → embed → store → query → retrieve.
+// Documents are split into chunks using configurable strategies (fixed-size, sentence,
+// paragraph, or semantic), embedded via a pluggable [EmbeddingProvider], and stored in
+// a vector database through the [VectorStoreAdapter] interface.
+//
+// Supported vector store backends include Pinecone, Weaviate, Qdrant, Chroma,
+// and an in-memory local provider for development/testing.
 package memory
 
 import (
@@ -17,17 +26,24 @@ import (
 	"github.com/google/uuid"
 )
 
-// ChunkStrategy defines how documents are split into chunks.
+// ChunkStrategy defines how documents are split into smaller pieces for embedding.
+// Each strategy produces segments optimized for different content types.
 type ChunkStrategy string
 
 const (
-	ChunkFixed     ChunkStrategy = "fixed"
-	ChunkSentence  ChunkStrategy = "sentence"
+	// ChunkFixed splits content into fixed-size character windows with optional overlap.
+	ChunkFixed ChunkStrategy = "fixed"
+	// ChunkSentence splits on sentence boundaries (., !, ?).
+	ChunkSentence ChunkStrategy = "sentence"
+	// ChunkParagraph splits on double-newline paragraph boundaries.
 	ChunkParagraph ChunkStrategy = "paragraph"
-	ChunkSemantic  ChunkStrategy = "semantic"
+	// ChunkSemantic uses semantic similarity to determine split points.
+	ChunkSemantic ChunkStrategy = "semantic"
 )
 
 // ChunkConfig configures document chunking behavior.
+// MaxTokens controls the target chunk size (approximated as chars/4),
+// and Overlap specifies how many tokens of context to carry between chunks.
 type ChunkConfig struct {
 	Strategy    ChunkStrategy `yaml:"strategy" json:"strategy"`
 	MaxTokens   int           `yaml:"max_tokens" json:"max_tokens"`
@@ -53,11 +69,14 @@ type Chunk struct {
 	TokenCount int    `json:"token_count"`
 }
 
-// ChunkDocument splits content into chunks based on the strategy.
+// ChunkDocument splits content into chunks based on the configured strategy.
+// Each chunk is assigned a deterministic ID derived from docID and its index.
+// Token counts are approximated as len(content)/4 (roughly 4 chars per token).
 func ChunkDocument(content, docID string, cfg ChunkConfig) []Chunk {
 	if cfg.MaxTokens <= 0 {
 		cfg.MaxTokens = 512
 	}
+	// Convert token counts to character counts (approx 4 chars per token)
 	maxChars := cfg.MaxTokens * 4
 	overlapChars := cfg.Overlap * 4
 
@@ -88,6 +107,10 @@ func ChunkDocument(content, docID string, cfg ChunkConfig) []Chunk {
 	return chunks
 }
 
+// splitFixed splits content into fixed-size windows with overlap.
+// The overlap creates redundant context between adjacent chunks to avoid
+// losing information at chunk boundaries. If overlap >= maxChars, it is
+// disabled to prevent infinite loops.
 func splitFixed(content string, maxChars, overlapChars int) []string {
 	if len(content) <= maxChars {
 		return []string{content}
@@ -114,6 +137,8 @@ func splitFixed(content string, maxChars, overlapChars int) []string {
 	return parts
 }
 
+// splitSentences splits content on sentence-ending punctuation (., !, ?).
+// Trailing text without a sentence terminator is included as the final segment.
 func splitSentences(content string) []string {
 	var sentences []string
 	current := ""
@@ -130,6 +155,9 @@ func splitSentences(content string) []string {
 	return sentences
 }
 
+// splitParagraphs splits content on double-newline boundaries.
+// Empty paragraphs are discarded; if no paragraphs are found, the
+// original content is returned as a single segment.
 func splitParagraphs(content string) []string {
 	paras := strings.Split(content, "\n\n")
 	var result []string
@@ -146,13 +174,18 @@ func splitParagraphs(content string) []string {
 }
 
 // EmbeddingProvider generates vector embeddings from text.
+// Implementations must be safe for concurrent use.
 type EmbeddingProvider interface {
+	// Embed generates embedding vectors for a batch of texts.
 	Embed(ctx context.Context, texts []string) ([][]float64, error)
+	// Dimensions returns the dimensionality of the embedding vectors.
 	Dimensions() int
+	// Name returns the provider identifier (e.g., "ollama", "local").
 	Name() string
 }
 
 // OllamaEmbeddingProvider generates embeddings via a local Ollama instance.
+// Falls back to [simpleEmbedding] (hash-based) when the Ollama server is unreachable.
 type OllamaEmbeddingProvider struct {
 	endpoint string
 	model    string
@@ -161,6 +194,7 @@ type OllamaEmbeddingProvider struct {
 }
 
 // NewOllamaEmbeddingProvider creates an Ollama-backed embedding provider.
+// Defaults: endpoint=localhost:11434, model=nomic-embed-text, dims=768.
 func NewOllamaEmbeddingProvider(endpoint, model string, dims int) *OllamaEmbeddingProvider {
 	if endpoint == "" {
 		endpoint = "http://localhost:11434"
@@ -182,7 +216,9 @@ func NewOllamaEmbeddingProvider(endpoint, model string, dims int) *OllamaEmbeddi
 func (o *OllamaEmbeddingProvider) Name() string      { return "ollama" }
 func (o *OllamaEmbeddingProvider) Dimensions() int    { return o.dims }
 
-// Embed generates embeddings for the given texts via Ollama API.
+// Embed generates embeddings for the given texts via the Ollama /api/embeddings endpoint.
+// Each text is embedded independently. If the Ollama server is unreachable for a
+// particular text, a deterministic hash-based fallback embedding is used instead.
 func (o *OllamaEmbeddingProvider) Embed(ctx context.Context, texts []string) ([][]float64, error) {
 	results := make([][]float64, len(texts))
 	for i, text := range texts {
@@ -221,12 +257,14 @@ func (o *OllamaEmbeddingProvider) Embed(ctx context.Context, texts []string) ([]
 	return results, nil
 }
 
-// LocalEmbeddingProvider uses the built-in hash-based embedding for testing/dev.
+// LocalEmbeddingProvider uses a deterministic hash-based embedding for testing/dev.
+// Not suitable for production — embeddings have no semantic meaning.
 type LocalEmbeddingProvider struct {
 	dims int
 }
 
 // NewLocalEmbeddingProvider creates a local hash-based embedding provider.
+// Default dimensionality is 128 if dims <= 0.
 func NewLocalEmbeddingProvider(dims int) *LocalEmbeddingProvider {
 	if dims <= 0 {
 		dims = 128
@@ -237,6 +275,8 @@ func NewLocalEmbeddingProvider(dims int) *LocalEmbeddingProvider {
 func (l *LocalEmbeddingProvider) Name() string   { return "local" }
 func (l *LocalEmbeddingProvider) Dimensions() int { return l.dims }
 
+// Embed generates deterministic hash-based embeddings. Each text is hashed
+// independently; the embeddings are not semantically meaningful.
 func (l *LocalEmbeddingProvider) Embed(_ context.Context, texts []string) ([][]float64, error) {
 	results := make([][]float64, len(texts))
 	for i, text := range texts {
@@ -252,6 +292,8 @@ type TTLConfig struct {
 }
 
 // NamespaceConfig scopes memory access for multi-tenant isolation.
+// IsolationMode controls cross-namespace visibility: "strict" (no sharing),
+// "shared" (all namespaces visible), or "inherited" (parent namespace visible).
 type NamespaceConfig struct {
 	Prefix        string `yaml:"prefix" json:"prefix"`
 	IsolationMode string `yaml:"isolation_mode" json:"isolation_mode"` // strict, shared, inherited
@@ -259,6 +301,10 @@ type NamespaceConfig struct {
 
 // RAGPipeline orchestrates the full retrieval-augmented generation flow:
 // chunk → embed → store → query → retrieve.
+//
+// The pipeline is thread-safe; all configuration and state mutations are
+// protected by a read-write mutex. Document lifecycle is tracked via docIndex
+// (document-to-chunk mapping) and ttlExpiry (per-document expiration times).
 type RAGPipeline struct {
 	mu        sync.RWMutex
 	manager   *MemoryManager
@@ -266,8 +312,8 @@ type RAGPipeline struct {
 	chunkCfg  ChunkConfig
 	ttlCfg    TTLConfig
 	nsCfg     NamespaceConfig
-	docIndex  map[string][]string // docID → chunk IDs
-	ttlExpiry map[string]time.Time // docID → expiry time
+	docIndex  map[string][]string  // docID → chunk IDs for deletion tracking
+	ttlExpiry map[string]time.Time // docID → expiry time for TTL eviction
 	logger    *slog.Logger
 }
 
@@ -307,6 +353,12 @@ func (r *RAGPipeline) SetNamespaceConfig(cfg NamespaceConfig) {
 }
 
 // Ingest processes a document through the full RAG pipeline: chunk → embed → store.
+// It returns the generated document ID on success. The document is split into chunks
+// using the pipeline's chunk config, each chunk is embedded via the configured provider,
+// and the resulting vectors are stored in the memory manager.
+//
+// A content hash (SHA-256, first 8 bytes) is stored in metadata for deduplication.
+// TTL is clamped to [0, MaxTTL] and defaults to DefaultTTL if not specified.
 func (r *RAGPipeline) Ingest(ctx context.Context, providerName, content, namespace string, metadata map[string]string, ttl time.Duration) (string, error) {
 	if content == "" {
 		return "", fmt.Errorf("content is required")
@@ -392,7 +444,9 @@ func (r *RAGPipeline) Ingest(ctx context.Context, providerName, content, namespa
 	return docID, nil
 }
 
-// Retrieve performs similarity search with optional re-ranking.
+// Retrieve performs similarity search against stored embeddings, returning
+// the top-K most relevant chunks above the minimum score threshold.
+// The query is embedded using the same provider as ingestion for consistency.
 func (r *RAGPipeline) Retrieve(ctx context.Context, providerName, query, namespace string, topK int, minScore float64) ([]SearchResult, error) {
 	if query == "" {
 		return nil, fmt.Errorf("query is required")
@@ -430,7 +484,8 @@ func (r *RAGPipeline) Retrieve(ctx context.Context, providerName, query, namespa
 	return results, nil
 }
 
-// DeleteDocument removes a document and all its chunks.
+// DeleteDocument removes a document and all its associated chunks from storage.
+// Chunk deletion errors are logged as warnings but do not abort the operation.
 func (r *RAGPipeline) DeleteDocument(ctx context.Context, providerName, docID string) error {
 	r.mu.Lock()
 	chunkIDs := r.docIndex[docID]
@@ -452,7 +507,8 @@ func (r *RAGPipeline) DeleteDocument(ctx context.Context, providerName, docID st
 	return nil
 }
 
-// CleanupExpired removes documents whose TTL has elapsed.
+// CleanupExpired removes documents whose TTL has elapsed. Returns the count
+// of successfully deleted documents. Failed deletions are logged and skipped.
 func (r *RAGPipeline) CleanupExpired(ctx context.Context, providerName string) int {
 	r.mu.Lock()
 	now := time.Now()
@@ -481,7 +537,9 @@ func (r *RAGPipeline) CleanupExpired(ctx context.Context, providerName string) i
 	return count
 }
 
-// StartTTLEviction periodically cleans up expired documents.
+// StartTTLEviction launches a background goroutine that periodically calls
+// CleanupExpired at the given interval. The goroutine exits when ctx is cancelled.
+// Default interval is 5 minutes if interval <= 0.
 func (r *RAGPipeline) StartTTLEviction(ctx context.Context, providerName string, interval time.Duration) {
 	if interval <= 0 {
 		interval = 5 * time.Minute
@@ -501,6 +559,8 @@ func (r *RAGPipeline) StartTTLEviction(ctx context.Context, providerName string,
 }
 
 // CrossExecutionMemory manages shared memory across workflow executions.
+// Data is organized by namespace and key, providing isolation between
+// different workflows or tenants while allowing controlled sharing.
 type CrossExecutionMemory struct {
 	mu       sync.RWMutex
 	shared   map[string]map[string]json.RawMessage // namespace → key → value
@@ -560,7 +620,9 @@ func (m *CrossExecutionMemory) ListKeys(namespace string) []string {
 
 // --- Vector Store Adapter Interfaces ---
 
-// VectorStoreAdapter provides a common interface for external vector databases.
+// VectorStoreAdapter extends [MemoryProvider] with batch upsert and namespace-scoped
+// counting. All adapters currently delegate to an embedded [LocalProvider] for
+// in-process development; production use should replace with real API calls.
 type VectorStoreAdapter interface {
 	MemoryProvider
 	// Upsert inserts or updates documents in batch.
@@ -810,7 +872,9 @@ func (c *ChromaAdapter) Count(_ context.Context, namespace string) (int, error) 
 	return count, nil
 }
 
-// RAGStepConfig extends MemoryConfig for the 'rag' step type.
+// RAGStepConfig extends MemoryConfig for the 'rag' step type in workflow definitions.
+// It configures the RAG operation (ingest/retrieve/delete), chunking strategy,
+// embedding provider, and retrieval parameters.
 type RAGStepConfig struct {
 	Provider      string            `yaml:"provider" json:"provider"`
 	Operation     string            `yaml:"operation" json:"operation"` // ingest, retrieve, delete
@@ -825,7 +889,9 @@ type RAGStepConfig struct {
 	Embedder      string            `yaml:"embedder,omitempty" json:"embedder,omitempty"` // local, ollama
 }
 
-// ParseRAGConfig extracts RAGStepConfig from a step's config map.
+// ParseRAGConfig extracts and validates a [RAGStepConfig] from a step's config map.
+// Defaults: provider="local", topK=5. Returns an error if operation is not one of
+// "ingest", "retrieve", or "delete".
 func ParseRAGConfig(config map[string]interface{}) (*RAGStepConfig, error) {
 	data, err := json.Marshal(config)
 	if err != nil {
