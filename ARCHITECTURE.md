@@ -58,6 +58,40 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
 | **memory** | `internal/memory/` | Execution memory and context management |
 | **observability** | `internal/observability/` | Prometheus metric definitions |
 | **telemetry** | `internal/telemetry/` | OpenTelemetry tracing (OTLP gRPC exporter; disabled when `FOUNDRY_OTLP_ENDPOINT` is unset) |
+| **agentloop** | `internal/agentloop/` | Multi-agent orchestration with agent-to-agent communication and delegation |
+| **capacity** | `internal/capacity/` | Adaptive capacity management with workload prediction and auto-scaling |
+| **chaos** | `internal/chaos/` | Fault injection for testing workflow resilience |
+| **choreography** | `internal/choreography/` | Event-driven workflow communication with saga pattern support |
+| **cli** | `internal/cli/` | Command-line interface with subcommand registration |
+| **cloud** | `internal/cloud/` | Control plane for Foundry Cloud SaaS with multi-tenant gateway and billing |
+| **compliance** | `internal/compliance/` | PII detection, data classification, and regulatory audit trails |
+| **composition** | `internal/composition/` | Reusable, parameterized workflow templates with version constraints |
+| **configutil** | `internal/configutil/` | Type-safe helpers for extracting values from config maps |
+| **distributed** | `internal/distributed/` | Distributed execution support |
+| **edge** | `internal/edge/` | Lightweight execution runtime for edge devices and IoT gateways |
+| **ensemble** | `internal/ensemble/` | Ensemble model orchestration |
+| **eval** | `internal/eval/` | Evaluation framework for LLM output quality (BLEU, ROUGE, semantic similarity) |
+| **gitops** | `internal/gitops/` | GitOps deployment engine that watches repos and auto-deploys workflows |
+| **grpcapi** | `internal/grpcapi/` | gRPC server mirroring REST API with streaming support |
+| **handlers** | `internal/handlers/` | Built-in step handlers for HTTP, data transform, notifications, storage |
+| **idempotency** | `internal/idempotency/` | Exactly-once execution semantics via idempotency keys and write-ahead log |
+| **identity** | `internal/identity/` | Enterprise identity and access control (SSO, RBAC, API key rotation) |
+| **importbridge** | `internal/importbridge/` | Converts workflow definitions from external tools to Foundry format |
+| **k8s** | `internal/k8s/` | Kubernetes operator types and controller logic for CRD-based deployments |
+| **migrate** | `internal/migrate/` | Converters from other workflow systems (Temporal, Airflow) to Foundry YAML |
+| **multimodal** | `internal/multimodal/` | Image, audio, and video support for inference steps |
+| **nlworkflow** | `internal/nlworkflow/` | Natural language interface for building workflows from plain English |
+| **optimizer** | `internal/optimizer/` | AI-powered execution history analysis for workflow optimizations |
+| **plugin** | `internal/plugin/` | WASM-based plugin architecture for third-party integrations |
+| **prompt** | `internal/prompt/` | Prompt engineering workspace with linting and collaboration |
+| **ratelimit** | `internal/ratelimit/` | Per-provider rate limiting and circuit breaking for LLM quotas |
+| **region** | `internal/region/` | Multi-region execution with data residency routing |
+| **replay** | `internal/replay/` | Execution replay and time-travel debugging with snapshots |
+| **streaming** | `internal/streaming/` | Real-time token-by-token LLM output propagation via SSE |
+| **template** | `internal/template/` | Variable resolution for step configs and secrets |
+| **testing** | `internal/testing/` | Workflow testing framework with mock handlers and assertions |
+| **versioning** | `internal/versioning/` | Immutable workflow versions with canary routing and rollback |
+| **webhooks** | `internal/webhooks/` | Webhook callbacks on execution events with retry and HMAC verification |
 | **sdk** | `pkg/sdk/` | Go client library and workflow builder |
 
 ## Built-in LLM Handlers
