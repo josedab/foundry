@@ -53,6 +53,16 @@ jobs:
           name: coverage
           path: coverage.html
 
+      - name: Check coverage threshold
+        run: |
+          THRESHOLD=80
+          COVERAGE=$(go tool cover -func=coverage.out | grep '^total:' | awk '{print $NF}' | tr -d '%')
+          echo "Total coverage: ${COVERAGE}%"
+          if [ "$(echo "${COVERAGE} < ${THRESHOLD}" | bc -l)" -eq 1 ]; then
+            echo "::error::Coverage ${COVERAGE}% is below threshold ${THRESHOLD}%"
+            exit 1
+          fi
+
   lint:
     runs-on: ubuntu-latest
     steps:
