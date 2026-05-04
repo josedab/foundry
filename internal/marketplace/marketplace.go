@@ -147,6 +147,16 @@ func (r *Registry) Search(ctx context.Context, filter Filter) ([]*Template, erro
 	return r.store.List(ctx, filter)
 }
 
+// Get retrieves a template by ID.
+func (r *Registry) Get(ctx context.Context, id string) (*Template, error) {
+	return r.store.Get(ctx, id)
+}
+
+// Delete removes a template by ID.
+func (r *Registry) Delete(ctx context.Context, id string) error {
+	return r.store.Delete(ctx, id)
+}
+
 // Deploy downloads a template to the local directory.
 func (r *Registry) Deploy(ctx context.Context, templateID, outputPath string) error {
 	t, err := r.store.Get(ctx, templateID)
