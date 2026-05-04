@@ -23,6 +23,7 @@ import (
 "github.com/foundry-ai/foundry/internal/llm"
 "github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/observability"
+"github.com/foundry-ai/foundry/internal/optimizer"
 "github.com/foundry-ai/foundry/internal/store"
 "github.com/foundry-ai/foundry/internal/telemetry"
 foundrytest "github.com/foundry-ai/foundry/internal/testing"
@@ -215,6 +216,11 @@ handlers := api.NewHandlers(db, scheduler, executor, tracker, pools, logger)
 // Event bus for SSE streaming
 eventBus := events.NewBus(256)
 
+// REST server (create before tick loop so replay engine is available)
+restServer := api.NewRESTServer(handlers, eventBus, llmRegistry, logger, cfg.DevMode)
+replayEngine := restServer.ReplayEngine()
+adaptiveOpt := restServer.AdaptiveOptimizer()
+
 // Execution tick loop
 tickCtx, tickCancel := context.WithCancel(ctx)
 defer tickCancel()
@@ -251,6 +257,7 @@ go func() {
 					for _, step := range steps {
 						step := step
 						execID := exec.ID
+						wfID := wf.ID
 						task := &worker.Task{
 							ExecutionID: execID,
 							Step:        step,
@@ -263,7 +270,35 @@ go func() {
 								if err != nil {
 									return err
 								}
-								return executor.Execute(taskCtx, e, t.Step, se)
+
+								// Record pre-step snapshot for replay/debugging
+								_ = replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
+									"before_step", se.Input, nil, 0, e.TotalCost, string(se.Status))
+
+								err = executor.Execute(taskCtx, e, t.Step, se)
+
+								// Record post-step snapshot
+								se2, _ := findStepExecution(taskCtx, db, t.ExecutionID, t.Step.ID)
+								if se2 != nil {
+									_ = replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
+										"after_step", se2.Input, se2.Output, se2.ActualCost, e.TotalCost, string(se2.Status))
+
+									// Feed adaptive optimizer with execution results
+								var dur float64
+								if se2.StartedAt != nil && se2.CompletedAt != nil {
+									dur = se2.CompletedAt.Sub(*se2.StartedAt).Seconds()
+								}
+								adaptiveOpt.Observe(optimizer.LearningRecord{
+									StepID:       t.Step.ID,
+									ModelUsed:    modelFromConfig(t.Step.Config),
+									CostUSD:      se2.ActualCost,
+									QualityScore: 1.0,
+									LatencyMs:    dur * 1000,
+									RecordedAt:   time.Now().UTC(),
+								})
+								}
+
+								return err
 							},
 						}
 						if err := pools.Submit(tickDeadline, class, task); err != nil {
@@ -283,8 +318,9 @@ go func() {
 }()
 logger.Info("execution tick loop started")
 
-// REST server
-restServer := api.NewRESTServer(handlers, eventBus, logger, cfg.DevMode)
+// Start GitOps background sync
+restServer.GitOpsController().StartBackgroundSync(tickCtx)
+
 httpServer := &http.Server{
 Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),
 Handler:           restServer.Router(),
@@ -366,6 +402,17 @@ func findStepExecution(ctx context.Context, db store.Store, executionID, stepID 
 		return nil, fmt.Errorf("finding step execution for step %s: %w", stepID, err)
 	}
 	return se, nil
+}
+
+// modelFromConfig extracts the model name from a step's config map.
+func modelFromConfig(config map[string]interface{}) string {
+	if config == nil {
+		return ""
+	}
+	if m, ok := config["model"].(string); ok {
+		return m
+	}
+	return ""
 }
 
 func runTestCommand(args []string) error {
