@@ -131,6 +131,7 @@ defer otelShutdown()
 
 // Database
 var db store.Store
+ctx := context.Background()
 if cfg.DevMode {
 logger.Info("using SQLite (dev mode)", slog.String("path", cfg.DatabaseURL))
 db, err = store.NewSQLiteStore(cfg.DatabaseURL)
@@ -140,7 +141,7 @@ logger.Error("database URL is required in production mode")
 return fmt.Errorf("database URL is required in production mode")
 }
 logger.Info("using PostgreSQL", slog.String("url", sanitizeDSN(cfg.DatabaseURL)))
-db, err = store.NewPostgresStore(cfg.DatabaseURL)
+db, err = store.NewPostgresStore(ctx, cfg.DatabaseURL)
 }
 if err != nil {
 logger.Error("failed to connect to database", slog.String("error", err.Error()))
@@ -149,7 +150,6 @@ return fmt.Errorf("database connection: %w", err)
 defer db.Close()
 
 // Run migrations
-ctx := context.Background()
 if err := db.Migrate(ctx); err != nil {
 logger.Error("failed to run migrations", slog.String("error", err.Error()))
 return fmt.Errorf("database migrations: %w", err)
