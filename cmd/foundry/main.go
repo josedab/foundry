@@ -272,16 +272,20 @@ go func() {
 								}
 
 								// Record pre-step snapshot for replay/debugging
-								_ = replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
-									"before_step", se.Input, nil, 0, e.TotalCost, string(se.Status))
+								if err := replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
+									"before_step", se.Input, nil, 0, e.TotalCost, string(se.Status)); err != nil {
+									logger.Warn("pre-step snapshot failed", "execution_id", t.ExecutionID, "step_id", t.Step.ID, "error", err)
+								}
 
 								err = executor.Execute(taskCtx, e, t.Step, se)
 
 								// Record post-step snapshot
 								se2, _ := findStepExecution(taskCtx, db, t.ExecutionID, t.Step.ID)
 								if se2 != nil {
-									_ = replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
-										"after_step", se2.Input, se2.Output, se2.ActualCost, e.TotalCost, string(se2.Status))
+									if err := replayEngine.RecordSnapshot(taskCtx, t.ExecutionID, wfID, t.Step.ID,
+										"after_step", se2.Input, se2.Output, se2.ActualCost, e.TotalCost, string(se2.Status)); err != nil {
+										logger.Warn("post-step snapshot failed", "execution_id", t.ExecutionID, "step_id", t.Step.ID, "error", err)
+									}
 
 									// Feed adaptive optimizer with execution results
 								var dur float64
