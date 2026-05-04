@@ -116,7 +116,7 @@ func NewApprovalQueue(notifications *NotificationConfig, logger *slog.Logger) *A
 }
 
 // Submit creates a new approval request.
-func (q *ApprovalQueue) Submit(_ context.Context, req *ApprovalRequest) error {
+func (q *ApprovalQueue) Submit(ctx context.Context, req *ApprovalRequest) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -144,9 +144,9 @@ func (q *ApprovalQueue) Submit(_ context.Context, req *ApprovalRequest) error {
 		slog.String("step_id", req.StepID))
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		q.sendNotification(ctx, req, "new_request")
+		q.sendNotification(notifyCtx, req, "new_request")
 	}()
 
 	return nil
