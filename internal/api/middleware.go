@@ -102,10 +102,11 @@ func requireJSON(next http.Handler) http.Handler {
 
 // ipRateLimiter provides per-IP rate limiting using a sliding window.
 type ipRateLimiter struct {
-	mu       sync.Mutex
-	visitors map[string]*visitorEntry
-	rate     int           // max requests per window
-	window   time.Duration // sliding window duration
+	mu          sync.Mutex
+	visitors    map[string]*visitorEntry
+	rate        int           // max requests per window
+	window      time.Duration // sliding window duration
+	maxVisitors int           // cap on tracked IPs to prevent memory exhaustion
 }
 
 type visitorEntry struct {
@@ -113,28 +114,40 @@ type visitorEntry struct {
 	lastReset time.Time
 }
 
+const defaultMaxVisitors = 10000
+
 func newIPRateLimiter(rate int, window time.Duration) *ipRateLimiter {
 	rl := &ipRateLimiter{
-		visitors: make(map[string]*visitorEntry),
-		rate:     rate,
-		window:   window,
+		visitors:    make(map[string]*visitorEntry),
+		rate:        rate,
+		window:      window,
+		maxVisitors: defaultMaxVisitors,
 	}
-	// Periodic cleanup of stale entries
+	return rl
+}
+
+// startCleanup starts a background goroutine that evicts stale entries.
+// The goroutine stops when ctx is cancelled.
+func (rl *ipRateLimiter) startCleanup(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			rl.mu.Lock()
-			now := time.Now()
-			for ip, v := range rl.visitors {
-				if now.Sub(v.lastReset) > rl.window*2 {
-					delete(rl.visitors, ip)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				rl.mu.Lock()
+				now := time.Now()
+				for ip, v := range rl.visitors {
+					if now.Sub(v.lastReset) > rl.window*2 {
+						delete(rl.visitors, ip)
+					}
 				}
+				rl.mu.Unlock()
 			}
-			rl.mu.Unlock()
 		}
 	}()
-	return rl
 }
 
 func (rl *ipRateLimiter) allow(ip string) bool {
@@ -144,6 +157,10 @@ func (rl *ipRateLimiter) allow(ip string) bool {
 	now := time.Now()
 	v, exists := rl.visitors[ip]
 	if !exists || now.Sub(v.lastReset) >= rl.window {
+		// Reject new IPs when map is at capacity to prevent memory exhaustion
+		if !exists && len(rl.visitors) >= rl.maxVisitors {
+			return false
+		}
 		rl.visitors[ip] = &visitorEntry{tokens: rl.rate - 1, lastReset: now}
 		return true
 	}
