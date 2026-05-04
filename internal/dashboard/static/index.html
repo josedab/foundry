@@ -142,9 +142,9 @@ function renderExecutionsTable(execs) {
     ${execs.map(e => `<tr style="cursor:pointer" onclick="viewExecution('${e.id}')">
       <td style="font-family:monospace;font-size:11px">${e.id.substring(0,8)}…</td>
       <td style="font-family:monospace;font-size:11px">${e.workflow_id.substring(0,8)}…</td>
-      <td><span class="${statusClass(e.status)}">${e.status}</span></td>
+      <td><span class="${statusClass(e.status)}">${escapeHTML(e.status)}</span></td>
       <td>$${(e.total_cost||0).toFixed(4)}</td>
-      <td style="font-size:11px;color:var(--muted)">${new Date(e.created_at).toLocaleString()}</td>
+      <td style="font-size:11px;color:var(--muted)">${escapeHTML(new Date(e.created_at).toLocaleString())}</td>
     </tr>`).join('')}
   </table>`;
 }
@@ -159,7 +159,7 @@ async function renderWorkflows() {
   main.innerHTML = `<div class="card"><h3>Workflows</h3><table>
     <tr><th>Name</th><th>Version</th><th>Steps</th><th>Budget</th><th>ID</th></tr>
     ${workflows.map(w => `<tr>
-      <td><strong>${w.name}</strong></td><td>${w.version||'–'}</td>
+      <td><strong>${escapeHTML(w.name)}</strong></td><td>${escapeHTML(w.version||'–')}</td>
       <td>${(w.steps||[]).length}</td><td>${w.cost_budget?'$'+w.cost_budget.toFixed(2):'–'}</td>
       <td style="font-family:monospace;font-size:11px">${w.id.substring(0,8)}…</td>
     </tr>`).join('')}

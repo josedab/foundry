@@ -21,6 +21,8 @@ func Handler(logger *slog.Logger) http.Handler {
 	fileServer := http.FileServer(http.FS(subFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
+		// Override the global CSP for the dashboard SPA which uses inline script/style
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
 		fileServer.ServeHTTP(w, r)
 	})
 }
