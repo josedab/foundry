@@ -38,12 +38,13 @@ func TestEnvInt(t *testing.T) {
 		envValue string
 		def      int
 		want     int
+		wantErr  bool
 	}{
-		{"returns default when unset", "TEST_INT_UNSET", "", 42, 42},
-		{"returns parsed value", "TEST_INT_SET", "100", 42, 100},
-		{"returns default on invalid", "TEST_INT_INVALID", "abc", 42, 42},
-		{"returns zero when set to zero", "TEST_INT_ZERO", "0", 42, 0},
-		{"returns negative value", "TEST_INT_NEG", "-5", 42, -5},
+		{"returns default when unset", "TEST_INT_UNSET", "", 42, 42, false},
+		{"returns parsed value", "TEST_INT_SET", "100", 42, 100, false},
+		{"returns error on invalid", "TEST_INT_INVALID", "abc", 42, 0, true},
+		{"returns zero when set to zero", "TEST_INT_ZERO", "0", 42, 0, false},
+		{"returns negative value", "TEST_INT_NEG", "-5", 42, -5, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,7 +52,10 @@ func TestEnvInt(t *testing.T) {
 				os.Setenv(tt.key, tt.envValue)
 				t.Cleanup(func() { os.Unsetenv(tt.key) })
 			}
-			got := envInt(tt.key, tt.def)
+			got, err := envInt(tt.key, tt.def)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("envInt(%q) error = %v, wantErr %v", tt.key, err, tt.wantErr)
+			}
 			if got != tt.want {
 				t.Errorf("envInt(%q) = %d, want %d", tt.key, got, tt.want)
 			}
@@ -66,12 +70,13 @@ func TestEnvBool(t *testing.T) {
 		envValue string
 		def      bool
 		want     bool
+		wantErr  bool
 	}{
-		{"returns default when unset", "TEST_BOOL_UNSET", "", true, true},
-		{"returns true for 'true'", "TEST_BOOL_TRUE", "true", false, true},
-		{"returns false for 'false'", "TEST_BOOL_FALSE", "false", true, false},
-		{"returns true for '1'", "TEST_BOOL_ONE", "1", false, true},
-		{"returns default on invalid", "TEST_BOOL_INVALID", "maybe", false, false},
+		{"returns default when unset", "TEST_BOOL_UNSET", "", true, true, false},
+		{"returns true for 'true'", "TEST_BOOL_TRUE", "true", false, true, false},
+		{"returns false for 'false'", "TEST_BOOL_FALSE", "false", true, false, false},
+		{"returns true for '1'", "TEST_BOOL_ONE", "1", false, true, false},
+		{"returns error on invalid", "TEST_BOOL_INVALID", "maybe", false, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,7 +84,10 @@ func TestEnvBool(t *testing.T) {
 				os.Setenv(tt.key, tt.envValue)
 				t.Cleanup(func() { os.Unsetenv(tt.key) })
 			}
-			got := envBool(tt.key, tt.def)
+			got, err := envBool(tt.key, tt.def)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("envBool(%q) error = %v, wantErr %v", tt.key, err, tt.wantErr)
+			}
 			if got != tt.want {
 				t.Errorf("envBool(%q) = %v, want %v", tt.key, got, tt.want)
 			}
@@ -94,11 +102,12 @@ func TestEnvDuration(t *testing.T) {
 		envValue string
 		def      time.Duration
 		want     time.Duration
+		wantErr  bool
 	}{
-		{"returns default when unset", "TEST_DUR_UNSET", "", 30 * time.Second, 30 * time.Second},
-		{"returns parsed duration", "TEST_DUR_SET", "5m", 30 * time.Second, 5 * time.Minute},
-		{"returns default on invalid", "TEST_DUR_INVALID", "notaduration", 30 * time.Second, 30 * time.Second},
-		{"parses milliseconds", "TEST_DUR_MS", "500ms", 1 * time.Second, 500 * time.Millisecond},
+		{"returns default when unset", "TEST_DUR_UNSET", "", 30 * time.Second, 30 * time.Second, false},
+		{"returns parsed duration", "TEST_DUR_SET", "5m", 30 * time.Second, 5 * time.Minute, false},
+		{"returns error on invalid", "TEST_DUR_INVALID", "notaduration", 30 * time.Second, 0, true},
+		{"parses milliseconds", "TEST_DUR_MS", "500ms", 1 * time.Second, 500 * time.Millisecond, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,7 +115,10 @@ func TestEnvDuration(t *testing.T) {
 				os.Setenv(tt.key, tt.envValue)
 				t.Cleanup(func() { os.Unsetenv(tt.key) })
 			}
-			got := envDuration(tt.key, tt.def)
+			got, err := envDuration(tt.key, tt.def)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("envDuration(%q) error = %v, wantErr %v", tt.key, err, tt.wantErr)
+			}
 			if got != tt.want {
 				t.Errorf("envDuration(%q) = %v, want %v", tt.key, got, tt.want)
 			}
@@ -114,59 +126,62 @@ func TestEnvDuration(t *testing.T) {
 	}
 }
 
-func TestValidate_ClampsInvalidPorts(t *testing.T) {
+func TestValidate_RejectsInvalidPorts(t *testing.T) {
 	cfg := &Config{
 		HTTPPort:             0,
-		GRPCPort:             99999,
+		GRPCPort:             9090,
 		InferenceWorkers:     2,
 		IOWorkers:            4,
 		CPUWorkers:           2,
 		HumanApprovalWorkers: 1,
 		ShutdownTimeout:      30 * time.Second,
+		LogLevel:             "info",
 	}
-	cfg.validate()
-	if cfg.HTTPPort != 8080 {
-		t.Errorf("expected HTTPPort 8080, got %d", cfg.HTTPPort)
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for HTTPPort 0")
 	}
-	if cfg.GRPCPort != 9090 {
-		t.Errorf("expected GRPCPort 9090, got %d", cfg.GRPCPort)
+
+	cfg.HTTPPort = 8080
+	cfg.GRPCPort = 99999
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for GRPCPort 99999")
 	}
 }
 
-func TestValidate_ClampsInvalidWorkers(t *testing.T) {
-	cfg := &Config{
+func TestValidate_RejectsInvalidWorkers(t *testing.T) {
+	base := Config{
 		HTTPPort:             8080,
 		GRPCPort:             9090,
-		InferenceWorkers:     0,
-		IOWorkers:            1001,
-		CPUWorkers:           -1,
-		HumanApprovalWorkers: 5000,
+		InferenceWorkers:     2,
+		IOWorkers:            4,
+		CPUWorkers:           2,
+		HumanApprovalWorkers: 1,
 		ShutdownTimeout:      30 * time.Second,
+		LogLevel:             "info",
 	}
-	cfg.validate()
-	if cfg.InferenceWorkers != 2 {
-		t.Errorf("expected InferenceWorkers 2, got %d", cfg.InferenceWorkers)
+
+	cfg := base
+	cfg.InferenceWorkers = 0
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for InferenceWorkers 0")
 	}
-	if cfg.IOWorkers != 4 {
-		t.Errorf("expected IOWorkers 4, got %d", cfg.IOWorkers)
-	}
-	if cfg.CPUWorkers != 2 {
-		t.Errorf("expected CPUWorkers 2, got %d", cfg.CPUWorkers)
-	}
-	if cfg.HumanApprovalWorkers != 1 {
-		t.Errorf("expected HumanApprovalWorkers 1, got %d", cfg.HumanApprovalWorkers)
+
+	cfg = base
+	cfg.IOWorkers = 1001
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for IOWorkers 1001")
 	}
 }
 
-func TestValidate_ClampsInvalidShutdownTimeout(t *testing.T) {
+func TestValidate_RejectsInvalidShutdownTimeout(t *testing.T) {
 	tests := []struct {
 		name    string
 		timeout time.Duration
-		want    time.Duration
+		wantErr bool
 	}{
-		{"too low", 500 * time.Millisecond, 30 * time.Second},
-		{"too high", 10 * time.Minute, 30 * time.Second},
-		{"valid", 45 * time.Second, 45 * time.Second},
+		{"too low", 500 * time.Millisecond, true},
+		{"too high", 10 * time.Minute, true},
+		{"valid", 45 * time.Second, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,10 +193,11 @@ func TestValidate_ClampsInvalidShutdownTimeout(t *testing.T) {
 				CPUWorkers:           2,
 				HumanApprovalWorkers: 1,
 				ShutdownTimeout:      tt.timeout,
+				LogLevel:             "info",
 			}
-			cfg.validate()
-			if cfg.ShutdownTimeout != tt.want {
-				t.Errorf("expected ShutdownTimeout %v, got %v", tt.want, cfg.ShutdownTimeout)
+			err := cfg.validate()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -205,7 +221,10 @@ func TestLoad_Defaults(t *testing.T) {
 		})
 	}
 
-	cfg := Load()
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if cfg.HTTPPort != 8080 {
 		t.Errorf("expected HTTPPort 8080, got %d", cfg.HTTPPort)
 	}
@@ -217,5 +236,15 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if cfg.LogLevel != "info" {
 		t.Errorf("expected LogLevel 'info', got %q", cfg.LogLevel)
+	}
+}
+
+func TestLoad_RejectsInvalidEnvVar(t *testing.T) {
+	os.Setenv("FOUNDRY_HTTP_PORT", "banana")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_HTTP_PORT") })
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for FOUNDRY_HTTP_PORT=banana")
 	}
 }

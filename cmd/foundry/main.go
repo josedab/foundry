@@ -82,7 +82,10 @@ os.Exit(cli.Execute(os.Args))
 }
 
 func runServer() error {
-cfg := config.Load()
+cfg, err := config.Load()
+if err != nil {
+	return fmt.Errorf("configuration error: %w", err)
+}
 
 // Setup structured logger
 var level slog.Level

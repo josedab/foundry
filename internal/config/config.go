@@ -2,7 +2,7 @@
 package config
 
 import (
-	"log/slog"
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -24,57 +24,85 @@ type Config struct {
 }
 
 // Load reads configuration from environment variables with sensible defaults.
-func Load() *Config {
+// Returns an error if any set environment variable contains an unparseable value.
+func Load() (*Config, error) {
+	var errs []error
 	cfg := &Config{
-		HTTPPort:             envInt("FOUNDRY_HTTP_PORT", 8080),
-		GRPCPort:             envInt("FOUNDRY_GRPC_PORT", 9090),
-		DevMode:              envBool("FOUNDRY_DEV_MODE", false),
-		DatabaseURL:          envStr("FOUNDRY_DATABASE_URL", "foundry.db"),
-		OTLPEndpoint:         envStr("FOUNDRY_OTLP_ENDPOINT", ""),
-		ShutdownTimeout:      envDuration("FOUNDRY_SHUTDOWN_TIMEOUT", 30*time.Second),
-		InferenceWorkers:     envInt("FOUNDRY_INFERENCE_WORKERS", 2),
-		IOWorkers:            envInt("FOUNDRY_IO_WORKERS", 4),
-		CPUWorkers:           envInt("FOUNDRY_CPU_WORKERS", 2),
-		HumanApprovalWorkers: envInt("FOUNDRY_HUMAN_APPROVAL_WORKERS", 1),
-		LogLevel:             envStr("FOUNDRY_LOG_LEVEL", "info"),
+		DatabaseURL:  envStr("FOUNDRY_DATABASE_URL", "foundry.db"),
+		OTLPEndpoint: envStr("FOUNDRY_OTLP_ENDPOINT", ""),
+		LogLevel:     envStr("FOUNDRY_LOG_LEVEL", "info"),
 	}
-	cfg.validate()
-	return cfg
+
+	var err error
+	if cfg.HTTPPort, err = envInt("FOUNDRY_HTTP_PORT", 8080); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.GRPCPort, err = envInt("FOUNDRY_GRPC_PORT", 9090); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.DevMode, err = envBool("FOUNDRY_DEV_MODE", false); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.ShutdownTimeout, err = envDuration("FOUNDRY_SHUTDOWN_TIMEOUT", 30*time.Second); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.InferenceWorkers, err = envInt("FOUNDRY_INFERENCE_WORKERS", 2); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.IOWorkers, err = envInt("FOUNDRY_IO_WORKERS", 4); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.CPUWorkers, err = envInt("FOUNDRY_CPU_WORKERS", 2); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.HumanApprovalWorkers, err = envInt("FOUNDRY_HUMAN_APPROVAL_WORKERS", 1); err != nil {
+		errs = append(errs, err)
+	}
+
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("invalid configuration: %v", errs)
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
-// validate clamps configuration values to safe bounds.
-func (c *Config) validate() {
+// validate checks configuration values are within safe bounds.
+func (c *Config) validate() error {
 	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
-		slog.Warn("invalid HTTP port, using default", slog.Int("port", c.HTTPPort))
-		c.HTTPPort = 8080
+		return fmt.Errorf("FOUNDRY_HTTP_PORT must be between 1 and 65535, got %d", c.HTTPPort)
 	}
 	if c.GRPCPort < 1 || c.GRPCPort > 65535 {
-		slog.Warn("invalid gRPC port, using default", slog.Int("port", c.GRPCPort))
-		c.GRPCPort = 9090
+		return fmt.Errorf("FOUNDRY_GRPC_PORT must be between 1 and 65535, got %d", c.GRPCPort)
 	}
-	clampWorkers := func(name string, val *int, def int) {
-		if *val < 1 || *val > 1000 {
-			slog.Warn("invalid worker count, using default",
-				slog.String("pool", name), slog.Int("value", *val))
-			*val = def
+	checkWorkers := func(name string, val int) error {
+		if val < 1 || val > 1000 {
+			return fmt.Errorf("%s must be between 1 and 1000, got %d", name, val)
 		}
+		return nil
 	}
-	clampWorkers("inference", &c.InferenceWorkers, 2)
-	clampWorkers("io", &c.IOWorkers, 4)
-	clampWorkers("cpu", &c.CPUWorkers, 2)
-	clampWorkers("human_approval", &c.HumanApprovalWorkers, 1)
+	if err := checkWorkers("FOUNDRY_INFERENCE_WORKERS", c.InferenceWorkers); err != nil {
+		return err
+	}
+	if err := checkWorkers("FOUNDRY_IO_WORKERS", c.IOWorkers); err != nil {
+		return err
+	}
+	if err := checkWorkers("FOUNDRY_CPU_WORKERS", c.CPUWorkers); err != nil {
+		return err
+	}
+	if err := checkWorkers("FOUNDRY_HUMAN_APPROVAL_WORKERS", c.HumanApprovalWorkers); err != nil {
+		return err
+	}
 	if c.ShutdownTimeout < time.Second || c.ShutdownTimeout > 5*time.Minute {
-		slog.Warn("invalid shutdown timeout, using default",
-			slog.String("value", c.ShutdownTimeout.String()))
-		c.ShutdownTimeout = 30 * time.Second
+		return fmt.Errorf("FOUNDRY_SHUTDOWN_TIMEOUT must be between 1s and 5m, got %s", c.ShutdownTimeout)
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
 	default:
-		slog.Warn("invalid log level, using default",
-			slog.String("value", c.LogLevel))
-		c.LogLevel = "info"
+		return fmt.Errorf("FOUNDRY_LOG_LEVEL must be one of debug, info, warn, error; got %q", c.LogLevel)
 	}
+	return nil
 }
 
 // envStr returns the value of the environment variable key, or def if unset/empty.
@@ -86,39 +114,43 @@ func envStr(key, def string) string {
 }
 
 // envInt returns the integer value of the environment variable key, or def if unset/empty.
-// Logs a warning and returns def if the value cannot be parsed as an integer.
-func envInt(key string, def int) int {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
-		slog.Warn("invalid integer for env var, using default",
-			slog.String("key", key), slog.String("value", v), slog.Int("default", def))
+// Returns an error if the value is set but cannot be parsed as an integer.
+func envInt(key string, def int) (int, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
 	}
-	return def
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf("env %s=%q: not a valid integer", key, v)
+	}
+	return n, nil
 }
 
 // envBool returns the boolean value of the environment variable key, or def if unset/empty.
-func envBool(key string, def bool) bool {
-	if v := os.Getenv(key); v != "" {
-		if b, err := strconv.ParseBool(v); err == nil {
-			return b
-		}
-		slog.Warn("invalid boolean for env var, using default",
-			slog.String("key", key), slog.String("value", v), slog.Bool("default", def))
+// Returns an error if the value is set but cannot be parsed as a boolean.
+func envBool(key string, def bool) (bool, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
 	}
-	return def
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("env %s=%q: not a valid boolean", key, v)
+	}
+	return b, nil
 }
 
 // envDuration returns the duration value of the environment variable key, or def if unset/empty.
-// Logs a warning and returns def if the value cannot be parsed as a duration.
-func envDuration(key string, def time.Duration) time.Duration {
-	if v := os.Getenv(key); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			return d
-		}
-		slog.Warn("invalid duration for env var, using default",
-			slog.String("key", key), slog.String("value", v), slog.String("default", def.String()))
+// Returns an error if the value is set but cannot be parsed as a duration.
+func envDuration(key string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
 	}
-	return def
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("env %s=%q: not a valid duration", key, v)
+	}
+	return d, nil
 }
