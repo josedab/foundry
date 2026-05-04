@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -12,8 +12,14 @@ help: ## Show this help message
 build: ## Build the foundry binary into bin/
 	$(GO) build $(GOFLAGS) -o bin/$(BINARY_NAME) ./cmd/foundry
 
-test: ## Run all tests with race detection
+test: ## Run all tests with race detection (-race flag enabled)
 	$(GO) test -race -count=1 ./...
+
+bench: ## Run all benchmarks
+	$(GO) test -bench=. -benchmem ./...
+
+test-verbose: ## Run all tests with verbose output (includes race detection)
+	$(GO) test -race -count=1 -v ./...
 
 test-coverage: ## Run tests with coverage report (HTML output)
 	$(GO) test -race -coverprofile=coverage.out ./...
@@ -27,6 +33,7 @@ lint: lint-install ## Run golangci-lint
 	golangci-lint run ./...
 
 fmt: ## Format code with gofmt and goimports
+	@which goimports > /dev/null 2>&1 || (echo "Installing goimports..." && go install golang.org/x/tools/cmd/goimports@latest)
 	gofmt -w -s .
 	goimports -w .
 
@@ -128,6 +135,10 @@ doctor: ## Check development environment prerequisites
 		if command -v golangci-lint >/dev/null 2>&1; then \
 			echo "✓ ($$(golangci-lint --version 2>&1 | head -1))"; \
 		else echo "✗ not found (run: make lint-install)"; fi
+	@printf "  goimports:         "; \
+		if command -v goimports >/dev/null 2>&1; then \
+			echo "✓"; \
+		else echo "- not found (make fmt will install it automatically)"; fi
 	@printf "  air (hot-reload):  "; \
 		if command -v air >/dev/null 2>&1 || [ -f "$$(go env GOPATH)/bin/air" ]; then \
 			echo "✓"; \
