@@ -165,11 +165,16 @@ func (cp *ControlPlane) CreateTenant(ctx context.Context, name string, plan Plan
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 
+	token, err := generateSecureToken()
+	if err != nil {
+		return nil, fmt.Errorf("creating tenant: %w", err)
+	}
+
 	tenant := &Tenant{
 		ID:        uuid.New().String(),
 		Name:      name,
 		Plan:      plan,
-		APIKey:    "fnd_" + generateSecureToken(),
+		APIKey:    "fnd_" + token,
 		CreatedAt: time.Now().UTC(),
 		UpdatedAt: time.Now().UTC(),
 	}
@@ -516,10 +521,10 @@ func (cp *ControlPlane) ConfigureSSO(_ context.Context, tenantID string, config 
 }
 
 // generateSecureToken returns a 32-byte hex-encoded cryptographically random token.
-func generateSecureToken() string {
+func generateSecureToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		return uuid.New().String()
+		return "", fmt.Errorf("generating secure token: %w", err)
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }

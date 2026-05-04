@@ -51,7 +51,11 @@ func (km *APIKeyManager) IssueKey(_ context.Context, tenantID, name string, scop
 		return "", nil, fmt.Errorf("key name is required")
 	}
 
-	rawKey := "fnd_" + generateSecureToken()
+	token, err := generateSecureToken()
+	if err != nil {
+		return "", nil, fmt.Errorf("issuing API key: %w", err)
+	}
+	rawKey := "fnd_" + token
 	hash := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(hash[:])
 
