@@ -20,6 +20,10 @@ Foundry introduces **declarative capability graphs** — a fundamentally differe
 
 ## Quick Start
 
+### Prerequisites
+
+- **Go 1.25+** (see `go.mod`)
+
 ### Install & Run (Dev Mode)
 
 ```bash
