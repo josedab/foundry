@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/foundry-ai/foundry/internal/model"
@@ -15,38 +16,15 @@ func templateTestLogger() *slog.Logger {
 
 // --- ParseWorkflowTemplate Tests ---
 
-var validTemplateYAML = `
-name: rag-pipeline
-version: "1.0"
-description: RAG pipeline template
-params:
-  - name: model
-    type: string
-    required: true
-  - name: temperature
-    type: number
-    default: 0.7
-  - name: provider
-    type: string
-    default: openai
-    validation:
-      enum: [openai, anthropic]
-steps:
-  - id: retrieve
-    name: Retrieve Documents
-    type: io
-    handler: vector.search
-    config:
-      query: "${query}"
-  - id: generate
-    name: Generate Response
-    type: inference
-    handler: "${provider}.chat"
-    dependencies: [retrieve]
-    config:
-      model: "${model}"
-      temperature: "${temperature}"
-`
+var validTemplateYAML = mustReadTestdata("testdata/valid_template.yaml")
+
+func mustReadTestdata(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		panic("failed to read testdata: " + err.Error())
+	}
+	return string(data)
+}
 
 func TestParseWorkflowTemplate_Valid(t *testing.T) {
 	tmpl, err := ParseWorkflowTemplate([]byte(validTemplateYAML))
