@@ -3,6 +3,7 @@ package webhooks
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -262,7 +263,7 @@ func (m *InboundWebhookManager) authenticateRequest(ep *InboundEndpoint, payload
 		if key == "" {
 			return fmt.Errorf("authentication failed: missing x-api-key header")
 		}
-		if key != ep.Secret {
+		if subtle.ConstantTimeCompare([]byte(key), []byte(ep.Secret)) != 1 {
 			return fmt.Errorf("authentication failed: invalid API key")
 		}
 		return nil
@@ -284,7 +285,7 @@ func (m *InboundWebhookManager) authenticateRequest(ep *InboundEndpoint, payload
 			return fmt.Errorf("authentication failed: missing authorization header")
 		}
 		expected := "Bearer " + ep.Secret
-		if token != expected {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
 			return fmt.Errorf("authentication failed: invalid bearer token")
 		}
 		return nil
