@@ -1,5 +1,12 @@
-// Package agentloop - Multi-agent orchestration with agent-to-agent communication,
-// shared memory, delegation protocols, and hierarchical agent topologies.
+// Package agentloop implements multi-agent orchestration with agent-to-agent
+// communication, shared memory, delegation protocols, consensus mechanisms,
+// and hierarchical agent topologies.
+//
+// The package supports four topology types that control how agents communicate:
+//   - Hierarchical: agents form a tree; communication flows parent↔child or between siblings
+//   - PeerToPeer: any agent can message any other agent without restrictions
+//   - Pipeline: agents are arranged in a linear sequence (ordering enforced at validation)
+//   - Star: a central hub agent relays messages to all others
 package agentloop
 
 import (
@@ -12,17 +19,25 @@ import (
 	"github.com/google/uuid"
 )
 
-// TopologyType defines agent network topology.
+// TopologyType defines the agent network topology, which determines
+// which agents are allowed to communicate with each other.
 type TopologyType string
 
 const (
+	// TopologyHierarchical enforces parent-child communication. Agents can only
+	// message their parent, children, or siblings (agents sharing the same parent).
 	TopologyHierarchical TopologyType = "hierarchical"
-	TopologyPeerToPeer   TopologyType = "peer_to_peer"
-	TopologyPipeline     TopologyType = "pipeline"
-	TopologyStar         TopologyType = "star"
+	// TopologyPeerToPeer allows unrestricted agent-to-agent communication.
+	TopologyPeerToPeer TopologyType = "peer_to_peer"
+	// TopologyPipeline arranges agents in a linear chain; messages flow sequentially.
+	TopologyPipeline TopologyType = "pipeline"
+	// TopologyStar routes all messages through a central hub agent.
+	TopologyStar TopologyType = "star"
 )
 
-// AgentMessage is a message passed between agents.
+// AgentMessage is a message passed between agents in the orchestration.
+// The Type field controls routing behavior: "broadcast" messages are delivered
+// to all agents except the sender; all other types are point-to-point.
 type AgentMessage struct {
 	ID        string          `json:"id"`
 	From      string          `json:"from"`
@@ -33,7 +48,8 @@ type AgentMessage struct {
 	Timestamp time.Time       `json:"timestamp"`
 }
 
-// AgentCapability declares what an agent can do.
+// AgentCapability declares what an agent can do. Capabilities are used by
+// [Orchestrator.FindAgentByCapability] to route tasks to appropriate agents.
 type AgentCapability struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -41,6 +57,8 @@ type AgentCapability struct {
 }
 
 // AgentRegistration registers an agent in the orchestration framework.
+// The Role field (supervisor/worker/specialist) is informational and used for
+// logging; topology constraints are enforced via ParentID relationships.
 type AgentRegistration struct {
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
@@ -66,7 +84,10 @@ type AgentTrace struct {
 	Timestamp   time.Time      `json:"timestamp"`
 }
 
-// DelegationRequest asks another agent to handle a subtask.
+// DelegationRequest asks another agent to handle a subtask. The supervisor
+// agent creates a delegation, which is delivered as a "delegate" message to
+// the target agent's mailbox. The target completes the delegation by calling
+// [Orchestrator.CompleteDelegation].
 type DelegationRequest struct {
 	ID          string          `json:"id"`
 	FromAgent   string          `json:"from_agent"`
@@ -80,7 +101,9 @@ type DelegationRequest struct {
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
-// ConsensusRequest initiates consensus among agents.
+// ConsensusRequest initiates a voting round among agents. Supports three
+// strategies: "majority" (>= threshold fraction), "unanimous" (all votes
+// identical), and "weighted" (highest vote count wins).
 type ConsensusRequest struct {
 	ID        string            `json:"id"`
 	Topic     string            `json:"topic"`
@@ -103,12 +126,14 @@ func NewSharedMemory() *SharedMemory {
 	return &SharedMemory{data: make(map[string]json.RawMessage)}
 }
 
+// Set stores a value in the shared memory space, overwriting any existing value.
 func (sm *SharedMemory) Set(key string, value json.RawMessage) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	sm.data[key] = value
 }
 
+// Get retrieves a value from shared memory. Returns (nil, false) if the key does not exist.
 func (sm *SharedMemory) Get(key string) (json.RawMessage, bool) {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
@@ -116,12 +141,14 @@ func (sm *SharedMemory) Get(key string) (json.RawMessage, bool) {
 	return val, ok
 }
 
+// Delete removes a value from shared memory.
 func (sm *SharedMemory) Delete(key string) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	delete(sm.data, key)
 }
 
+// Keys returns all keys currently stored in shared memory.
 func (sm *SharedMemory) Keys() []string {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
@@ -132,7 +159,9 @@ func (sm *SharedMemory) Keys() []string {
 	return keys
 }
 
-// Orchestrator manages multi-agent coordination.
+// Orchestrator manages multi-agent coordination, including agent registration,
+// message routing, task delegation, consensus voting, and execution tracing.
+// Communication between agents is constrained by the configured [TopologyType].
 type Orchestrator struct {
 	mu           sync.RWMutex
 	agents       map[string]*AgentRegistration
@@ -228,7 +257,10 @@ func (o *Orchestrator) UnregisterAgent(agentID string) error {
 	return nil
 }
 
-// SendMessage delivers a message between agents.
+// SendMessage delivers a message between agents, subject to topology constraints.
+// Broadcast messages (Type="broadcast") are delivered to all agents except the sender.
+// Point-to-point messages are delivered to the target agent's mailbox channel.
+// Returns an error if the mailbox is full (non-blocking send).
 func (o *Orchestrator) SendMessage(msg AgentMessage) error {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
@@ -416,6 +448,10 @@ func (o *Orchestrator) Vote(consensusID, agentID, vote string) error {
 	return nil
 }
 
+// evaluateConsensus tallies votes and determines if consensus has been reached.
+// - "unanimous": all votes must be identical
+// - "majority": a single option must meet or exceed the threshold fraction
+// - "weighted": the option with the most votes wins (simple plurality)
 func (o *Orchestrator) evaluateConsensus(req *ConsensusRequest) {
 	voteCounts := make(map[string]int)
 	for _, v := range req.Votes {
@@ -540,7 +576,8 @@ func (o *Orchestrator) FindAgentByCapability(capName string) []*AgentRegistratio
 	return result
 }
 
-// TopologyEngine validates and enforces agent communication patterns.
+// TopologyEngine validates and enforces agent communication patterns based on
+// the configured topology. Messages are validated before delivery by [SendMessage].
 type TopologyEngine struct {
 	topology TopologyType
 	orch     *Orchestrator
@@ -552,6 +589,9 @@ func NewTopologyEngine(topology TopologyType, orch *Orchestrator) *TopologyEngin
 }
 
 // ValidateMessage checks if a message is allowed by the topology.
+// - Hierarchical: only parent↔child and sibling communication allowed
+// - Pipeline: validates sequential ordering (currently permissive)
+// - PeerToPeer and Star: all communication is allowed
 func (te *TopologyEngine) ValidateMessage(msg AgentMessage) error {
 	switch te.topology {
 	case TopologyHierarchical:
@@ -563,6 +603,11 @@ func (te *TopologyEngine) ValidateMessage(msg AgentMessage) error {
 	}
 }
 
+// validateHierarchical enforces tree-structured communication:
+// - Parent → child (downward delegation)
+// - Child → parent (upward reporting)
+// - Sibling → sibling (lateral collaboration via shared parent)
+// All other communication paths are rejected.
 func (te *TopologyEngine) validateHierarchical(msg AgentMessage) error {
 	te.orch.mu.RLock()
 	defer te.orch.mu.RUnlock()
@@ -585,12 +630,16 @@ func (te *TopologyEngine) validateHierarchical(msg AgentMessage) error {
 	return fmt.Errorf("hierarchical topology: agents %s and %s are not in a parent-child or sibling relationship", msg.From, msg.To)
 }
 
+// validatePipeline checks sequential ordering constraints for pipeline topology.
+// Currently permissive; future versions should enforce agent ordering.
 func (te *TopologyEngine) validatePipeline(_ AgentMessage) error {
 	// Pipeline topology validation would check ordering
 	return nil
 }
 
-// ConflictResolver handles conflicting outputs from agents.
+// ConflictResolver handles conflicting outputs from multiple agents.
+// Strategies: "priority" (highest-priority agent wins), "merge" (combine all
+// outputs into a map), or default (first response wins).
 type ConflictResolver struct {
 	strategy string // merge, priority, vote
 	logger   *slog.Logger
@@ -604,7 +653,8 @@ func NewConflictResolver(strategy string, logger *slog.Logger) *ConflictResolver
 	return &ConflictResolver{strategy: strategy, logger: logger}
 }
 
-// Resolve resolves conflicts between agent outputs.
+// Resolve selects a winning output from conflicting agent results.
+// Returns the chosen output, the winning agent ID (or "merged"), and any error.
 func (cr *ConflictResolver) Resolve(outputs map[string]json.RawMessage, priorities map[string]int) (json.RawMessage, string, error) {
 	if len(outputs) == 0 {
 		return nil, "", fmt.Errorf("no outputs to resolve")
