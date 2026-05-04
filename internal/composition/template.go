@@ -24,6 +24,8 @@ type TemplateParam struct {
 }
 
 // ParamValidation holds optional validation rules for a template parameter.
+// MinValue and MaxValue apply to numeric parameters, Pattern is a regex for strings,
+// and Enum restricts the value to one of the listed options.
 type ParamValidation struct {
 	MinValue *float64 `json:"min_value,omitempty" yaml:"min_value,omitempty"`
 	MaxValue *float64 `json:"max_value,omitempty" yaml:"max_value,omitempty"`
@@ -33,6 +35,11 @@ type ParamValidation struct {
 
 // WorkflowTemplate is a parameterized workflow template that can be
 // instantiated with parameters and optionally extends a base template.
+//
+// Template inheritance is controlled by the Extends field: when set, the
+// template inherits steps, params, and defaults from the named base template.
+// The [ExtendsResolver] recursively merges the chain, with derived values
+// taking precedence over base values.
 type WorkflowTemplate struct {
 	ID          string                 `json:"id" yaml:"id"`
 	Name        string                 `json:"name" yaml:"name"`
@@ -47,6 +54,8 @@ type WorkflowTemplate struct {
 }
 
 // TemplateInstance is a resolved template instance with concrete parameter values.
+// It is produced by [TemplateEngine.Instantiate] after resolving extends chains,
+// applying parameter defaults, and substituting parameter references in step configs.
 type TemplateInstance struct {
 	ID           string                 `json:"id"`
 	TemplateID   string                 `json:"template_id"`
@@ -57,7 +66,10 @@ type TemplateInstance struct {
 	CreatedAt    time.Time              `json:"created_at"`
 }
 
-// StepLibraryEntry is a reusable step definition stored in a step library.
+// StepLibraryEntry is a reusable step definition stored in a [StepLibrary].
+// Steps reference library entries via the "uses" field with a "lib:" prefix
+// (e.g., "lib:llm-chat"), and the entry's Step definition is merged into
+// the referencing step at instantiation time.
 type StepLibraryEntry struct {
 	ID          string     `json:"id" yaml:"id"`
 	Name        string     `json:"name" yaml:"name"`
@@ -68,6 +80,9 @@ type StepLibraryEntry struct {
 }
 
 // StepLibrary is a thread-safe registry for reusable step definitions.
+// It is pre-populated with built-in entries (llm-chat, http-request,
+// data-transform, notify-slack, human-approval, eval-quality) and supports
+// custom entries via [StepLibrary.Register].
 type StepLibrary struct {
 	mu      sync.RWMutex
 	entries map[string]*StepLibraryEntry // id → entry
@@ -170,7 +185,10 @@ func (sl *StepLibrary) Delete(name string) error {
 }
 
 // ExtendsResolver resolves extends directives to compose a base workflow
-// template with overrides from a derived template.
+// template with overrides from a derived template. Resolution is recursive:
+// if a base template also extends another template, the full chain is resolved.
+// Steps with matching IDs are overridden; new steps are appended. Params and
+// defaults are merged with derived values taking precedence.
 type ExtendsResolver struct {
 	mu        sync.RWMutex
 	templates map[string]*WorkflowTemplate // name → template
@@ -310,7 +328,10 @@ func mergeSteps(base, derived []model.Step) []model.Step {
 }
 
 // TemplateEngine resolves all composition directives (extends, uses, params)
-// in a workflow template and produces a concrete workflow.
+// in a workflow template and produces a concrete [model.Workflow]. It
+// coordinates the [ExtendsResolver] for template inheritance, the [StepLibrary]
+// for reusable step definitions, and the component [Registry] for inline
+// composition. Call [TemplateEngine.Instantiate] to produce a [TemplateInstance].
 type TemplateEngine struct {
 	mu          sync.RWMutex
 	templates   map[string]*WorkflowTemplate
