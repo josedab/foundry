@@ -329,3 +329,278 @@ func TestOrchestrator_SendToNonexistent(t *testing.T) {
 		t.Error("expected error for nonexistent receiver")
 	}
 }
+
+func TestOrchestrator_CompleteDelegation_Valid(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "sup", Role: "supervisor"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a2", Name: "wrk", Role: "worker"})
+
+	req := &DelegationRequest{
+		FromAgent: "a1",
+		ToAgent:   "a2",
+		Task:      "analyze",
+	}
+	_ = orch.Delegate(req)
+
+	err := orch.CompleteDelegation(req.ID, json.RawMessage(`{"status":"done"}`), true)
+	if err != nil {
+		t.Fatalf("CompleteDelegation: %v", err)
+	}
+
+	orch.mu.RLock()
+	del := orch.delegations[req.ID]
+	orch.mu.RUnlock()
+
+	if del.Status != "completed" {
+		t.Errorf("expected completed, got %s", del.Status)
+	}
+	if string(del.Result) != `{"status":"done"}` {
+		t.Errorf("unexpected result: %s", string(del.Result))
+	}
+}
+
+func TestOrchestrator_CompleteDelegation_Failed(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "sup", Role: "supervisor"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a2", Name: "wrk", Role: "worker"})
+
+	req := &DelegationRequest{FromAgent: "a1", ToAgent: "a2", Task: "fail-task"}
+	_ = orch.Delegate(req)
+
+	err := orch.CompleteDelegation(req.ID, json.RawMessage(`{"error":"oops"}`), false)
+	if err != nil {
+		t.Fatalf("CompleteDelegation: %v", err)
+	}
+
+	orch.mu.RLock()
+	del := orch.delegations[req.ID]
+	orch.mu.RUnlock()
+
+	if del.Status != "failed" {
+		t.Errorf("expected failed, got %s", del.Status)
+	}
+}
+
+func TestOrchestrator_CompleteDelegation_NotFound(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	err := orch.CompleteDelegation("nonexistent", nil, true)
+	if err == nil {
+		t.Error("expected error for nonexistent delegation")
+	}
+}
+
+func TestOrchestrator_GetAgent_Valid(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "test-agent", Role: "worker"})
+
+	agent, err := orch.GetAgent("a1")
+	if err != nil {
+		t.Fatalf("GetAgent: %v", err)
+	}
+	if agent.Name != "test-agent" {
+		t.Errorf("expected test-agent, got %s", agent.Name)
+	}
+}
+
+func TestOrchestrator_GetAgent_NotFound(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_, err := orch.GetAgent("nonexistent")
+	if err == nil {
+		t.Error("expected error for unknown agent")
+	}
+}
+
+func TestTopologyEngine_PipelineValidation(t *testing.T) {
+	orch := NewOrchestrator(TopologyPipeline, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "stage1", Role: "worker"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a2", Name: "stage2", Role: "worker"})
+
+	te := NewTopologyEngine(TopologyPipeline, orch)
+
+	// Pipeline currently allows all messages
+	err := te.ValidateMessage(AgentMessage{From: "a1", To: "a2"})
+	if err != nil {
+		t.Errorf("pipeline should allow message: %v", err)
+	}
+}
+
+func TestTopologyEngine_PeerToPeerValidation(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "agent1", Role: "worker"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a2", Name: "agent2", Role: "worker"})
+
+	te := NewTopologyEngine(TopologyPeerToPeer, orch)
+
+	err := te.ValidateMessage(AgentMessage{From: "a1", To: "a2"})
+	if err != nil {
+		t.Errorf("peer-to-peer should allow all: %v", err)
+	}
+}
+
+func TestTopologyEngine_StarValidation(t *testing.T) {
+	orch := NewOrchestrator(TopologyStar, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "hub", Name: "hub", Role: "supervisor"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "spoke", Name: "spoke", Role: "worker"})
+
+	te := NewTopologyEngine(TopologyStar, orch)
+
+	err := te.ValidateMessage(AgentMessage{From: "hub", To: "spoke"})
+	if err != nil {
+		t.Errorf("star should allow all: %v", err)
+	}
+}
+
+func TestTopologyEngine_HierarchicalSiblings(t *testing.T) {
+	orch := NewOrchestrator(TopologyHierarchical, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "parent", Name: "sup", Role: "supervisor"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "sib1", Name: "worker1", Role: "worker", ParentID: "parent"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "sib2", Name: "worker2", Role: "worker", ParentID: "parent"})
+
+	te := NewTopologyEngine(TopologyHierarchical, orch)
+
+	// Siblings should be able to communicate
+	err := te.ValidateMessage(AgentMessage{From: "sib1", To: "sib2"})
+	if err != nil {
+		t.Errorf("siblings should communicate: %v", err)
+	}
+}
+
+func TestOrchestrator_ConsensusWeighted(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "v1", Role: "worker"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a2", Name: "v2", Role: "worker"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a3", Name: "v3", Role: "worker"})
+
+	req, _ := orch.InitiateConsensus("choice?", []string{"a1", "a2", "a3"}, "weighted", 0)
+	_ = orch.Vote(req.ID, "a1", "option-a")
+	_ = orch.Vote(req.ID, "a2", "option-b")
+	_ = orch.Vote(req.ID, "a3", "option-a")
+
+	orch.mu.RLock()
+	consensus := orch.consensus[req.ID]
+	orch.mu.RUnlock()
+
+	if !consensus.Decided {
+		t.Fatal("weighted consensus should decide")
+	}
+	if consensus.Result != "option-a" {
+		t.Errorf("expected option-a, got %s", consensus.Result)
+	}
+}
+
+func TestOrchestrator_ConsensusNoAgents(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_, err := orch.InitiateConsensus("topic", []string{}, "majority", 0.5)
+	if err == nil {
+		t.Error("expected error for empty agent list")
+	}
+}
+
+func TestOrchestrator_VoteNonexistentConsensus(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	err := orch.Vote("nonexistent", "a1", "yes")
+	if err == nil {
+		t.Error("expected error for nonexistent consensus")
+	}
+}
+
+func TestOrchestrator_VoteNonParticipant(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "v1", Role: "worker"})
+
+	req, _ := orch.InitiateConsensus("topic", []string{"a1"}, "majority", 0.5)
+	err := orch.Vote(req.ID, "outsider", "yes")
+	if err == nil {
+		t.Error("expected error for non-participant vote")
+	}
+}
+
+func TestOrchestrator_SendFromNonexistent(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "recv", Role: "worker"})
+
+	err := orch.SendMessage(AgentMessage{From: "nonexistent", To: "a1", Type: "request"})
+	if err == nil {
+		t.Error("expected error for nonexistent sender")
+	}
+}
+
+func TestOrchestrator_ReceiveEmpty(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "a1", Name: "agent", Role: "worker"})
+
+	msg, ok := orch.ReceiveMessage("a1")
+	if ok || msg != nil {
+		t.Error("expected no message on empty mailbox")
+	}
+}
+
+func TestOrchestrator_ReceiveNonexistent(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	msg, ok := orch.ReceiveMessage("nonexistent")
+	if ok || msg != nil {
+		t.Error("expected no message for nonexistent agent")
+	}
+}
+
+func TestOrchestrator_UnregisterWithParent(t *testing.T) {
+	orch := NewOrchestrator(TopologyHierarchical, slog.Default())
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "parent", Name: "sup", Role: "supervisor"})
+	_ = orch.RegisterAgent(&AgentRegistration{ID: "child", Name: "wrk", Role: "worker", ParentID: "parent"})
+
+	children := orch.GetChildren("parent")
+	if len(children) != 1 {
+		t.Fatalf("expected 1 child, got %d", len(children))
+	}
+
+	err := orch.UnregisterAgent("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	children = orch.GetChildren("parent")
+	if len(children) != 0 {
+		t.Errorf("expected 0 children after unregister, got %d", len(children))
+	}
+}
+
+func TestOrchestrator_UnregisterNonexistent(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	err := orch.UnregisterAgent("nonexistent")
+	if err == nil {
+		t.Error("expected error for nonexistent agent")
+	}
+}
+
+func TestOrchestrator_DefaultAgentValues(t *testing.T) {
+	orch := NewOrchestrator(TopologyPeerToPeer, slog.Default())
+	reg := &AgentRegistration{Name: "agent"}
+	_ = orch.RegisterAgent(reg)
+
+	if reg.ID == "" {
+		t.Error("expected auto-generated ID")
+	}
+	if reg.MaxIterations != 10 {
+		t.Errorf("expected default MaxIterations=10, got %d", reg.MaxIterations)
+	}
+	if reg.MaxCostUSD != 1.0 {
+		t.Errorf("expected default MaxCostUSD=1.0, got %f", reg.MaxCostUSD)
+	}
+}
+
+func TestConflictResolver_DefaultStrategy(t *testing.T) {
+	cr := NewConflictResolver("", slog.Default())
+	outputs := map[string]json.RawMessage{
+		"a1": json.RawMessage(`"result1"`),
+	}
+	result, winner, err := cr.Resolve(outputs, map[string]int{"a1": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != "a1" {
+		t.Errorf("expected a1, got %s", winner)
+	}
+	if string(result) != `"result1"` {
+		t.Errorf("unexpected result: %s", string(result))
+	}
+}
