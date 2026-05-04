@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose api-docs
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -118,6 +118,13 @@ test-integration: ## Run integration tests against PostgreSQL (starts via docker
 
 docs: ## Build the documentation website
 	cd website && npm run build
+
+api-docs: ## Generate API reference docs from Go source using gomarkdoc
+	@which gomarkdoc > /dev/null 2>&1 || (echo "Installing gomarkdoc..." && go install github.com/princjef/gomarkdoc/cmd/gomarkdoc@latest)
+	@mkdir -p docs/api
+	gomarkdoc --output docs/api/pkg.md ./pkg/...
+	gomarkdoc --output docs/api/internal.md ./internal/...
+	@echo "API docs generated in docs/api/"
 
 doctor: ## Check development environment prerequisites
 	@echo "Checking development prerequisites..."
