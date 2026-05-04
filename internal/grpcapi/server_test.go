@@ -624,6 +624,195 @@ func TestStreamAuthInterceptor_WithAPIKeyEnv(t *testing.T) {
 	}
 }
 
+func TestStreamAuthInterceptor_ValidKey(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "stream-secret")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test/Stream"}
+	handler := func(srv interface{}, stream grpc.ServerStream) error { return nil }
+
+	// Valid key
+	md := metadata.New(map[string]string{"authorization": "Bearer stream-secret"})
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+	err := s.streamAuthInterceptor(nil, &mockServerStream{ctx: ctx}, info, handler)
+	if err != nil {
+		t.Fatalf("valid key should pass: %v", err)
+	}
+}
+
+func TestStreamAuthInterceptor_InvalidKey(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "stream-secret")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test/Stream"}
+	handler := func(srv interface{}, stream grpc.ServerStream) error { return nil }
+
+	// Invalid key
+	md := metadata.New(map[string]string{"authorization": "Bearer wrong-key"})
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+	err := s.streamAuthInterceptor(nil, &mockServerStream{ctx: ctx}, info, handler)
+	if err == nil {
+		t.Error("expected error for invalid key")
+	}
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unauthenticated {
+		t.Errorf("expected Unauthenticated, got %v", err)
+	}
+}
+
+func TestStreamAuthInterceptor_MissingAuthToken(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "stream-secret")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test/Stream"}
+	handler := func(srv interface{}, stream grpc.ServerStream) error { return nil }
+
+	// Metadata present but no authorization
+	md := metadata.New(map[string]string{"other-header": "value"})
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+	err := s.streamAuthInterceptor(nil, &mockServerStream{ctx: ctx}, info, handler)
+	if err == nil {
+		t.Error("expected error for missing auth token")
+	}
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unauthenticated {
+		t.Errorf("expected Unauthenticated, got %v", err)
+	}
+}
+
+func TestStreamLoggingInterceptor_Success(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test.Service/StreamMethod"}
+	handler := func(srv interface{}, stream grpc.ServerStream) error { return nil }
+
+	err := s.streamLoggingInterceptor(nil, nil, info, handler)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestStreamLoggingInterceptor_HandlerError(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	info := &grpc.StreamServerInfo{FullMethod: "/test.Service/StreamMethod"}
+	handler := func(srv interface{}, stream grpc.ServerStream) error {
+		return errors.New("stream failed")
+	}
+
+	err := s.streamLoggingInterceptor(nil, nil, info, handler)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestRecoveryInterceptor_PanicWithString(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		panic("string panic")
+	}
+
+	resp, err := s.recoveryInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, handler)
+	if resp != nil {
+		t.Error("expected nil response")
+	}
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Internal {
+		t.Errorf("expected Internal, got %v", err)
+	}
+}
+
+func TestRecoveryInterceptor_PanicWithError(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		panic(errors.New("error panic"))
+	}
+
+	resp, err := s.recoveryInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, handler)
+	if resp != nil {
+		t.Error("expected nil response")
+	}
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestAuthInterceptor_NoKeyNoMeta(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{logger: logger, server: grpc.NewServer()}
+
+	// When no API key is set, auth should pass through
+	old := os.Getenv("FOUNDRY_API_KEY")
+	os.Setenv("FOUNDRY_API_KEY", "")
+	defer os.Setenv("FOUNDRY_API_KEY", old)
+
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return "passed", nil
+	}
+
+	resp, err := s.authInterceptor(context.Background(), nil, &grpc.UnaryServerInfo{}, handler)
+	if err != nil {
+		t.Fatalf("should pass: %v", err)
+	}
+	if resp != "passed" {
+		t.Errorf("expected passed, got %v", resp)
+	}
+}
+
+func TestConcurrentStreamHandling(t *testing.T) {
+	ts := newTestServer()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	s := &Server{
+		eventBus: ts.eventBus,
+		logger:   logger,
+		server:   grpc.NewServer(),
+	}
+
+	// Start multiple concurrent streams
+	const numStreams = 5
+	done := make(chan error, numStreams)
+
+	for i := 0; i < numStreams; i++ {
+		execID := fmt.Sprintf("concurrent-exec-%d", i)
+		go func(id string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			done <- s.StreamExecution(ctx, id, func(event *ExecutionEvent) error {
+				return nil
+			})
+		}(execID)
+	}
+
+	// Wait for all streams to complete
+	for i := 0; i < numStreams; i++ {
+		err := <-done
+		if err != nil {
+			t.Errorf("stream %d error: %v", i, err)
+		}
+	}
+}
+
 func TestServe_InvalidPort(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	eventBus := events.NewBus(256)
