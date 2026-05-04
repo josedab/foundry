@@ -80,18 +80,21 @@ Run `make help` for a quick reference. The full list:
 |--------|-------------|
 | `make build` | Build the foundry binary into `bin/` |
 | `make setup` | One-command project bootstrap (env + hooks + build) |
-| `make test` | Run all tests with race detection |
+| `make test` | Run all tests with race detection (`-race` flag enabled) |
+| `make test-verbose` | Run all tests with verbose output (includes race detection) |
 | `make test-one` | Run a single test (`make test-one RUN=TestName PKG=./path`) |
 | `make test-coverage` | Run tests with coverage report (HTML output) |
 | `make test-integration` | Run integration tests against PostgreSQL (starts via Docker) |
+| `make bench` | Run all benchmarks with memory stats |
 | `make lint` | Run `golangci-lint` |
-| `make fmt` | Format code with `gofmt` and `goimports` |
+| `make fmt` | Format code with `gofmt` and `goimports` (auto-installs `goimports` if missing) |
 | `make check` | Run `fmt`, `lint`, and `test` in sequence |
 | `make run` | Build and run the Foundry server (auto-loads `.env` if present) |
 | `make dev` | Run with hot-reload via `air` (auto-loads `.env` if present) |
 | `make docker-dev` | Start PostgreSQL via Docker and run Foundry with hot-reload (no local Go needed) |
 | `make clean` | Remove build artifacts, coverage files, and dev database |
 | `make seed` | Seed example workflows into a running server |
+| `make doctor` | Check development environment prerequisites |
 | `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
 | `make verify-deps` | Verify and tidy Go module dependencies |
 | `make release` | Create a release with `goreleaser` |
@@ -101,6 +104,8 @@ Run `make help` for a quick reference. The full list:
 | `make docker-logs` | Tail Docker Compose logs |
 | `make docker-restart` | Restart all Docker Compose services |
 | `make help` | Show all available targets with descriptions |
+
+> **Tip:** Run `make clean` to remove generated files (`foundry`, `sdk`, `coverage.out`, `coverage.html`, `coverage_analysis.out`) from the repo root. These are `.gitignore`-d but can clutter your workspace.
 
 ## Database Migrations
 
@@ -139,6 +144,64 @@ The project follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PAT
    This builds cross-platform binaries, generates checksums, and creates a GitHub release with the tag's changelog.
 
 > **CI note:** In CI, GoReleaser is triggered automatically by pushing a semver tag (`v*`).
+
+## Troubleshooting
+
+### CGO not enabled — SQLite build fails
+
+Foundry uses SQLite via `mattn/go-sqlite3`, which requires CGO. If you see errors like `cgo: C compiler not found` or `undefined: sqlite3`:
+
+```bash
+# Check CGO status
+go env CGO_ENABLED
+
+# Enable CGO (add to your shell profile for persistence)
+export CGO_ENABLED=1
+```
+
+On macOS, install Xcode Command Line Tools (`xcode-select --install`). On Linux, install `gcc` (`apt-get install build-essential` or equivalent).
+
+### Port 8080 already in use
+
+If `make run` or `make dev` fails with `bind: address already in use`:
+
+```bash
+# Find the process using port 8080
+lsof -i :8080
+
+# Kill it, or use a different port
+FOUNDRY_PORT=9090 make run
+```
+
+### `goimports` not found
+
+`make fmt` auto-installs `goimports` if missing. If it still fails, install manually:
+
+```bash
+go install golang.org/x/tools/cmd/goimports@latest
+```
+
+Ensure `$(go env GOPATH)/bin` is in your `PATH`.
+
+### Docker not running — integration tests fail
+
+`make test-integration` and `make docker-dev` require a running Docker daemon:
+
+```bash
+# Check Docker status
+docker info
+
+# On macOS, open Docker Desktop; on Linux:
+sudo systemctl start docker
+```
+
+### Build artifacts cluttering the repo root
+
+Generated files like `foundry`, `sdk`, `coverage.out` are `.gitignore`-d but can clutter `ls` output:
+
+```bash
+make clean
+```
 
 ## Reporting Issues
 
