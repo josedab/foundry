@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -392,7 +393,8 @@ func (s *RESTServer) streamLLMOutput(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", string(chunk.Type), string(data))
+			eventType := strings.ReplaceAll(strings.ReplaceAll(string(chunk.Type), "\n", ""), "\r", "")
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, string(data))
 			flusher.Flush()
 		}
 	}
