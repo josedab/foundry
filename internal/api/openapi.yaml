@@ -414,6 +414,388 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/cloud/usage:
+    get:
+      summary: Get cloud usage metrics
+      operationId: getCloudUsage
+      tags: [Cloud]
+      responses:
+        "200":
+          description: Current cloud usage data
+
+  /api/v1/cloud/plans:
+    get:
+      summary: List available cloud plans
+      operationId: getCloudPlans
+      tags: [Cloud]
+      responses:
+        "200":
+          description: Available cloud plans
+
+  /api/v1/eval/benchmark:
+    post:
+      summary: Run an evaluation benchmark
+      operationId: runBenchmark
+      tags: [Eval]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Benchmark started
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/eval/datasets:
+    get:
+      summary: List evaluation datasets
+      operationId: listDatasets
+      tags: [Eval]
+      responses:
+        "200":
+          description: List of evaluation datasets
+
+  /api/v1/eval/history/{workflowId}:
+    get:
+      summary: Get evaluation history for a workflow
+      operationId: getEvalHistory
+      tags: [Eval]
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Evaluation history
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/events/topics:
+    get:
+      summary: List event topics
+      operationId: listTopics
+      tags: [Events]
+      responses:
+        "200":
+          description: List of event topics
+    post:
+      summary: Create an event topic
+      operationId: createTopic
+      tags: [Events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Topic created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/events/topics/{name}/publish:
+    post:
+      summary: Publish an event to a topic
+      operationId: publishToTopic
+      tags: [Events]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Event published
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/checkpoint:
+    post:
+      summary: Create an execution checkpoint
+      operationId: createCheckpoint
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "201":
+          description: Checkpoint created
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/dag:
+    get:
+      summary: Get execution DAG
+      operationId: getExecutionDAG
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Execution DAG structure
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/executions/{id}/inspect/{stepId}:
+    get:
+      summary: Inspect a step within an execution
+      operationId: inspectStep
+      tags: [Executions]
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: stepId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Step inspection details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/gitops/repos:
+    get:
+      summary: List GitOps repositories
+      operationId: listGitOpsRepos
+      tags: [GitOps]
+      responses:
+        "200":
+          description: List of GitOps repositories
+    post:
+      summary: Add a GitOps repository
+      operationId: addGitOpsRepo
+      tags: [GitOps]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string }
+      responses:
+        "201":
+          description: Repository added
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/migrate/temporal:
+    post:
+      summary: Migrate workflows from Temporal
+      operationId: migrateFromTemporal
+      tags: [Migration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Migration result
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/migrate/import:
+    post:
+      summary: Import workflows from an external format
+      operationId: importFromFormat
+      tags: [Migration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Import result
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/migrate/formats:
+    get:
+      summary: List supported import formats
+      operationId: listImportFormats
+      tags: [Migration]
+      responses:
+        "200":
+          description: List of supported import formats
+
+  /api/v1/multimodal/detect:
+    post:
+      summary: Detect input modality
+      operationId: detectModality
+      tags: [Multimodal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Detected modality
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/multimodal/providers:
+    get:
+      summary: List multimodal providers
+      operationId: listMultimodalProviders
+      tags: [Multimodal]
+      responses:
+        "200":
+          description: List of multimodal providers
+
+  /api/v1/optimizer/route:
+    post:
+      summary: Route a request through the optimizer
+      operationId: routeOptimizer
+      tags: [Optimizer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Optimized routing result
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/optimizer/savings:
+    get:
+      summary: Get optimizer cost savings
+      operationId: getOptimizerSavings
+      tags: [Optimizer]
+      responses:
+        "200":
+          description: Optimizer savings data
+
+  /api/v1/prompts/lint:
+    post:
+      summary: Lint a prompt template
+      operationId: lintPrompt
+      tags: [Prompts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Lint results
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/prompts/preview:
+    post:
+      summary: Preview a rendered prompt
+      operationId: previewPrompt
+      tags: [Prompts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Rendered prompt preview
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/prompts/templates:
+    get:
+      summary: List prompt templates
+      operationId: listPromptTemplates
+      tags: [Prompts]
+      responses:
+        "200":
+          description: List of prompt templates
+
+  /api/v1/templates/library:
+    get:
+      summary: List step library entries
+      operationId: listStepLibrary
+      tags: [Templates]
+      responses:
+        "200":
+          description: Step library entries
+
+  /api/v1/templates/resolve:
+    post:
+      summary: Resolve a workflow template with parameters
+      operationId: resolveTemplate
+      tags: [Templates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Resolved template
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/webhooks/inbound:
+    get:
+      summary: List inbound webhook endpoints
+      operationId: listInboundEndpoints
+      tags: [Webhooks]
+      responses:
+        "200":
+          description: List of inbound webhook endpoints
+    post:
+      summary: Create an inbound webhook endpoint
+      operationId: createInboundEndpoint
+      tags: [Webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Inbound endpoint created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /webhooks/{path}:
+    post:
+      summary: Handle inbound webhook
+      operationId: handleInboundWebhook
+      tags: [Webhooks]
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema: { type: string }
+          description: Webhook path (catch-all)
+      responses:
+        "200":
+          description: Webhook processed
+
 components:
   parameters:
     id:
