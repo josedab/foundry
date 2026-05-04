@@ -906,7 +906,7 @@ func TestShellHandlerNonZeroExit(t *testing.T) {
 	r := newTestRegistry()
 	h, _ := r.Get("util.shell")
 	step := makeStep("util.shell", map[string]interface{}{
-		"command": "exit 1",
+		"command": "false",
 	})
 	out, _, err := h(context.Background(), step, nil)
 	if err != nil {

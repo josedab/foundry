@@ -501,17 +501,40 @@ func echoHandler(_ context.Context, step model.Step, input []byte) ([]byte, floa
 	return input, 0, nil
 }
 
+// allowedShellCommands is the allowlist of permitted command binaries for the shell handler.
+var allowedShellCommands = map[string]bool{
+	"echo": true, "cat": true, "grep": true, "sed": true, "awk": true,
+	"jq": true, "curl": true, "head": true, "tail": true, "sort": true,
+	"uniq": true, "wc": true, "cut": true, "tr": true, "tee": true,
+	"date": true, "env": true, "printf": true, "test": true, "true": true,
+	"false": true, "basename": true, "dirname": true, "xargs": true,
+}
+
 func shellHandler(ctx context.Context, step model.Step, input []byte) ([]byte, float64, error) {
 	command := configutil.String(step.Config, "command", "")
 	if command == "" {
 		return nil, 0, fmt.Errorf("util.shell: command is required")
 	}
 
+	// Validate that the base command is in the allowlist
+	args := strings.Fields(command)
+	if len(args) == 0 {
+		return nil, 0, fmt.Errorf("util.shell: command is empty after parsing")
+	}
+	baseName := args[0]
+	// Strip any path prefix to get the binary name
+	if idx := strings.LastIndex(baseName, "/"); idx >= 0 {
+		baseName = baseName[idx+1:]
+	}
+	if !allowedShellCommands[baseName] {
+		return nil, 0, fmt.Errorf("util.shell: command %q is not in the allowed commands list", baseName)
+	}
+
 	timeout := configutil.Int(step.Config, "timeout_seconds", 30)
 	shellCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(shellCtx, "sh", "-c", command)
+	cmd := exec.CommandContext(shellCtx, args[0], args[1:]...)
 	if len(input) > 0 {
 		cmd.Stdin = bytes.NewReader(input)
 	}
