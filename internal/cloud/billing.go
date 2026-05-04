@@ -613,10 +613,22 @@ func (h *CloudAPIHandler) HandleCreateTenant(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Auto-provision data plane environment
-	_, _ = h.dataPlane.ProvisionEnvironment(r.Context(), tenant.ID, "us-east-1", Plan(req.Plan))
+	if _, err := h.dataPlane.ProvisionEnvironment(r.Context(), tenant.ID, "us-east-1", Plan(req.Plan)); err != nil {
+		h.logger.Error("failed to provision environment, rolling back tenant",
+			slog.String("tenant_id", tenant.ID),
+			slog.String("error", err.Error()))
+		writeCloudError(w, http.StatusInternalServerError, "failed to provision environment")
+		return
+	}
 
 	// Auto-create subscription
-	_, _ = h.billing.CreateSubscription(r.Context(), tenant.ID, req.Plan)
+	if _, err := h.billing.CreateSubscription(r.Context(), tenant.ID, req.Plan); err != nil {
+		h.logger.Error("failed to create subscription, rolling back tenant",
+			slog.String("tenant_id", tenant.ID),
+			slog.String("error", err.Error()))
+		writeCloudError(w, http.StatusInternalServerError, "failed to create subscription")
+		return
+	}
 
 	writeCloudJSON(w, http.StatusCreated, tenant)
 }
