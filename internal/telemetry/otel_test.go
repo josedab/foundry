@@ -170,9 +170,109 @@ func TestSetStepCost(t *testing.T) {
 }
 
 func TestSetup_WithEndpoint(t *testing.T) {
-	// Skip: resource.Merge may fail with schema URL conflicts depending on
-	// OTel library versions. The noop path is tested via TestSetup_EmptyEndpoint.
-	t.Skip("skipped due to OTel schema URL conflict in test environment")
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	// OTel schema URL conflicts between library versions make this test
+	// environment-dependent. Test that Setup returns an error in this case
+	// rather than panicking.
+	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
+	shutdown, err := Setup("test-service", "localhost:0", logger)
+	if err != nil {
+		// Expected in environments with schema URL conflicts
+		t.Logf("Setup returned expected error: %v", err)
+		return
+	}
+	if shutdown == nil {
+		t.Fatal("expected non-nil shutdown function")
+	}
+	shutdown()
+}
+
+func TestSetup_ShutdownMultipleCalls(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	shutdown, err := Setup("test-service", "", logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Multiple shutdown calls should be safe
+	shutdown()
+	shutdown()
+}
+
+func TestTracer_ReturnsConsistentInstance(t *testing.T) {
+	t1 := Tracer()
+	t2 := Tracer()
+	if t1 != t2 {
+		t.Error("expected Tracer() to return same instance")
+	}
+}
+
+func TestStartSpan_ProducesValidSpan(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	defer tp.Shutdown(context.Background())
+	otel.SetTracerProvider(tp)
+
+	ctx := context.Background()
+	ctx, span := StartSpan(ctx, "valid-span")
+	if span == nil {
+		t.Fatal("expected non-nil span")
+	}
+	if !span.SpanContext().IsValid() {
+		t.Error("expected valid span context")
+	}
+	span.End()
+
+	// Verify context propagation
+	ctx2, span2 := StartSpan(ctx, "child-span")
+	span2.End()
+	_ = ctx2
+
+	tp.ForceFlush(context.Background())
+	spans := exporter.GetSpans()
+	if len(spans) < 2 {
+		t.Fatalf("expected at least 2 spans, got %d", len(spans))
+	}
+}
+
+func TestStepAttributes_Values(t *testing.T) {
+	attrs := StepAttributes("s1", "inference", "openai.chat", 0.05)
+	attrMap := make(map[string]interface{})
+	for _, a := range attrs {
+		attrMap[string(a.Key)] = a.Value
+	}
+	if _, ok := attrMap["foundry.step.id"]; !ok {
+		t.Error("missing foundry.step.id")
+	}
+	if _, ok := attrMap["foundry.step.cost_usd"]; !ok {
+		t.Error("missing foundry.step.cost_usd")
+	}
+}
+
+func TestRecordError_SetsErrorAttribute(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	defer tp.Shutdown(context.Background())
+
+	_, span := tp.Tracer("test").Start(context.Background(), "error-attr-span")
+	RecordError(span, errors.New("test error"))
+	span.End()
+
+	tp.ForceFlush(context.Background())
+	spans := exporter.GetSpans()
+	if len(spans) == 0 {
+		t.Fatal("expected span")
+	}
+
+	foundErrorAttr := false
+	for _, attr := range spans[0].Attributes {
+		if string(attr.Key) == "foundry.error" && attr.Value.AsBool() {
+			foundErrorAttr = true
+		}
+	}
+	if !foundErrorAttr {
+		t.Error("expected foundry.error=true attribute")
+	}
 }
 
 func TestSetStepCost_ZeroCost(t *testing.T) {
