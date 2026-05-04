@@ -39,6 +39,7 @@ func (s *RESTServer) setupRoutes() {
 		// Rate limit mutation endpoints
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.Throttle(100))
+			r.Use(perIPRateLimit(20, 1*time.Minute))
 			r.Use(requireJSON)
 			r.Post("/workflows", s.createWorkflow)
 			r.Delete("/workflows/{id}", s.deleteWorkflow)

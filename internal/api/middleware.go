@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -97,4 +98,77 @@ func requireJSON(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ipRateLimiter provides per-IP rate limiting using a sliding window.
+type ipRateLimiter struct {
+	mu       sync.Mutex
+	visitors map[string]*visitorEntry
+	rate     int           // max requests per window
+	window   time.Duration // sliding window duration
+}
+
+type visitorEntry struct {
+	tokens    int
+	lastReset time.Time
+}
+
+func newIPRateLimiter(rate int, window time.Duration) *ipRateLimiter {
+	rl := &ipRateLimiter{
+		visitors: make(map[string]*visitorEntry),
+		rate:     rate,
+		window:   window,
+	}
+	// Periodic cleanup of stale entries
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			rl.mu.Lock()
+			now := time.Now()
+			for ip, v := range rl.visitors {
+				if now.Sub(v.lastReset) > rl.window*2 {
+					delete(rl.visitors, ip)
+				}
+			}
+			rl.mu.Unlock()
+		}
+	}()
+	return rl
+}
+
+func (rl *ipRateLimiter) allow(ip string) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	now := time.Now()
+	v, exists := rl.visitors[ip]
+	if !exists || now.Sub(v.lastReset) >= rl.window {
+		rl.visitors[ip] = &visitorEntry{tokens: rl.rate - 1, lastReset: now}
+		return true
+	}
+	if v.tokens <= 0 {
+		return false
+	}
+	v.tokens--
+	return true
+}
+
+// perIPRateLimit returns middleware that limits requests per IP address.
+func perIPRateLimit(rate int, window time.Duration) func(http.Handler) http.Handler {
+	limiter := newIPRateLimiter(rate, window)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := r.RemoteAddr
+			// Use X-Real-IP if set (behind reverse proxy, chi's RealIP middleware sets this)
+			if realIP := r.Header.Get("X-Real-Ip"); realIP != "" {
+				ip = realIP
+			}
+			if !limiter.allow(ip) {
+				writeError(w, r, http.StatusTooManyRequests, "rate limit exceeded")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
