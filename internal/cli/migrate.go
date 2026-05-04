@@ -20,6 +20,12 @@ func init() {
 				Usage:       "<path> [--output <dir>]",
 				Run:         runMigrateTemporal,
 			},
+			"analyze": {
+				Name:        "analyze",
+				Description: "Analyze directory for Temporal workflow compatibility",
+				Usage:       "<path>",
+				Run:         runMigrateAnalyze,
+			},
 		},
 		Run: func(args []string) error {
 			if len(args) == 0 {
@@ -93,6 +99,49 @@ func runMigrateTemporal(args []string) error {
 		fmt.Println("\nWarnings:")
 		for _, w := range result.Warnings {
 			fmt.Printf("  ⚠ %s\n", w)
+		}
+	}
+
+	return nil
+}
+
+func runMigrateAnalyze(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: foundry migrate analyze <path>")
+	}
+
+	path := args[0]
+	report, err := migrate.AnalyzeCompatibility(path, true)
+	if err != nil {
+		return fmt.Errorf("analysis failed: %w", err)
+	}
+
+	fmt.Printf("Compatibility Report: %s\n", report.Root)
+	fmt.Printf("  Total Go files:     %d\n", report.TotalGoFiles)
+	fmt.Printf("  Temporal files:     %d\n", report.TemporalFiles)
+	fmt.Printf("  Compatibility score: %.1f%%\n", report.Score)
+	fmt.Println()
+
+	if len(report.SupportedPatterns) > 0 {
+		fmt.Println("Supported patterns:")
+		for _, p := range report.SupportedPatterns {
+			fmt.Printf("  ✓ %-30s (%d occurrences)\n", p.Pattern, p.Count)
+		}
+	}
+
+	if len(report.UnsupportedPatterns) > 0 {
+		fmt.Println("Unsupported patterns:")
+		for _, p := range report.UnsupportedPatterns {
+			fmt.Printf("  ✗ %-30s (%d occurrences)\n", p.Pattern, p.Count)
+		}
+	}
+
+	if len(report.Files) > 0 {
+		fmt.Println()
+		fmt.Println("Per-file analysis:")
+		for _, f := range report.Files {
+			fmt.Printf("  %-40s score: %.1f%% (supported: %d, unsupported: %d)\n",
+				f.Path, f.Score, f.Supported, f.Unsupported)
 		}
 	}
 
