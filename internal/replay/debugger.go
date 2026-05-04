@@ -67,7 +67,7 @@ type VariableChange struct {
 type CollaborativeSession struct {
 	ID           string              `json:"id"`
 	ExecutionID  string              `json:"execution_id"`
-	ShareToken   string              `json:"share_token"`
+	ShareToken   string              `json:"-"`
 	CreatedBy    string              `json:"created_by"`
 	Participants []SessionParticipant `json:"participants"`
 	Annotations  []Annotation        `json:"annotations"`

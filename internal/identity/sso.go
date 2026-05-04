@@ -9,7 +9,7 @@ import (
 type OIDCConfig struct {
 	Issuer        string   `json:"issuer"`
 	ClientID      string   `json:"client_id"`
-	ClientSecret  string   `json:"client_secret"`
+	ClientSecret  string   `json:"-"`
 	RedirectURL   string   `json:"redirect_url"`
 	Scopes        []string `json:"scopes"`
 	UsernameClaim string   `json:"username_claim,omitempty"` // default: "email"

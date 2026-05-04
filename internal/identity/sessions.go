@@ -11,7 +11,7 @@ import (
 type Session struct {
 	ID           string    `json:"id"`
 	UserID       string    `json:"user_id"`
-	Token        string    `json:"token"`
+	Token        string    `json:"-"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	CreatedAt    time.Time `json:"created_at"`
 	LastActiveAt time.Time `json:"last_active_at"`

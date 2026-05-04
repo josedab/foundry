@@ -36,8 +36,8 @@ func DefaultBillingPlans() []BillingPlan {
 
 // StripeConfig configures Stripe payment integration.
 type StripeConfig struct {
-	SecretKey      string `json:"secret_key"`
-	WebhookSecret  string `json:"webhook_secret"`
+	SecretKey      string `json:"-"`
+	WebhookSecret  string `json:"-"`
 	PublishableKey string `json:"publishable_key"`
 }
 

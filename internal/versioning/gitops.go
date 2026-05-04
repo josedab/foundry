@@ -22,7 +22,7 @@ type GitOpsConfig struct {
 	WorkflowPath     string            `json:"workflow_path"` // e.g., "workflows/"
 	AutoDeploy       bool              `json:"auto_deploy"`
 	Environments     []EnvironmentStage `json:"environments"`
-	WebhookSecret    string            `json:"webhook_secret"`
+	WebhookSecret    string            `json:"-"`
 }
 
 // EnvironmentStage defines a deployment environment for promotion.
