@@ -162,6 +162,12 @@ func (s *RESTServer) getExecution(w http.ResponseWriter, r *http.Request) {
 
 func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	workflowID := r.URL.Query().Get("workflow_id")
+	if workflowID != "" {
+		if _, err := uuid.Parse(workflowID); err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid workflow_id format")
+			return
+		}
+	}
 	limit, offset := parsePagination(r)
 	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, limit, offset)
 	if err != nil {
@@ -412,6 +418,7 @@ func (s *RESTServer) replayExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req replay.ReplayRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		req = replay.ReplayRequest{}
