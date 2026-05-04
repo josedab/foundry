@@ -2,18 +2,28 @@
   "name": "Foundry Dev",
   "image": "mcr.microsoft.com/devcontainers/go:1-1.25-bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
+    }
   },
-  "forwardPorts": [8080, 9090],
-  "postCreateCommand": "go mod download",
+  "forwardPorts": [8080, 5432, 9090],
+  "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {
       "extensions": [
-        "golang.go"
+        "golang.go",
+        "ms-azuretools.vscode-docker"
       ],
       "settings": {
-        "go.testFlags": ["-v", "-count=1"]
+        "go.testFlags": ["-v", "-count=1"],
+        "go.lintTool": "golangci-lint",
+        "go.lintFlags": ["--fast"]
       }
     }
+  },
+  "remoteEnv": {
+    "FOUNDRY_DEV_MODE": "true",
+    "CGO_ENABLED": "1"
   }
 }
