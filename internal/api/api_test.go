@@ -48,7 +48,7 @@ func setupTestServer(t *testing.T) (*RESTServer, *store.SQLiteStore) {
 
 	handlers := NewHandlers(s, sched, exec, tracker, pools, logger)
 	eventBus := events.NewBus(256)
-	server := NewRESTServer(handlers, eventBus, logger)
+	server := NewRESTServer(handlers, eventBus, logger, false)
 	return server, s
 }
 

@@ -30,10 +30,11 @@ type RESTServer struct {
 	optimizer     *optimizer.Engine
 	replayManager *replay.ReplayManager
 	logger        *slog.Logger
+	devMode       bool
 }
 
 // NewRESTServer creates a new REST API server.
-func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger) *RESTServer {
+func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger, devMode bool) *RESTServer {
 	r := chi.NewRouter()
 	snapStore := replay.NewInMemorySnapshotStore()
 	replayEngine := replay.NewEngine(snapStore, replay.DefaultRetentionPolicy(), logger)
@@ -46,6 +47,7 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, logger *slog.Logger
 		optimizer:     optimizer.NewEngine(handlers.Store(), logger),
 		replayManager: replay.NewReplayManager(replayEngine, debugger),
 		logger:        logger,
+		devMode:       devMode,
 	}
 	s.setupRoutes()
 	return s
@@ -72,7 +74,7 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 	wf, err := s.handlers.CreateWorkflow(r.Context(), []byte(req.Definition))
 	if err != nil {
 		s.logError(r, "failed to create workflow", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, wf)
@@ -83,7 +85,7 @@ func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	workflows, err := s.handlers.ListWorkflows(r.Context(), limit, offset)
 	if err != nil {
 		s.logError(r, "failed to list workflows", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, workflows)
@@ -137,7 +139,7 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 	exec, err := s.handlers.RunWorkflow(r.Context(), workflowID, req.Input)
 	if err != nil {
 		s.logError(r, "failed to run workflow", slog.String("error", err.Error()), slog.String("workflow_id", workflowID))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, exec)
@@ -163,7 +165,7 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	execs, err := s.handlers.ListExecutions(r.Context(), workflowID, limit, offset)
 	if err != nil {
 		s.logError(r, "failed to list executions", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, execs)
@@ -177,7 +179,7 @@ func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.handlers.CancelExecution(r.Context(), id); err != nil {
 		s.logError(r, "failed to cancel execution", slog.String("error", err.Error()), slog.String("id", id))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -191,7 +193,7 @@ func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.handlers.SuspendExecution(r.Context(), id); err != nil {
 		s.logError(r, "failed to suspend execution", slog.String("error", err.Error()), slog.String("id", id))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -205,7 +207,7 @@ func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.handlers.ResumeExecution(r.Context(), id); err != nil {
 		s.logError(r, "failed to resume execution", slog.String("error", err.Error()), slog.String("id", id))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -225,7 +227,7 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.handlers.Stats(r.Context())
 	if err != nil {
 		s.logError(r, "failed to get stats", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
@@ -260,7 +262,7 @@ func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
 	newExec, err := s.handlers.RunWorkflow(r.Context(), exec.WorkflowID, exec.Input)
 	if err != nil {
 		s.logError(r, "failed to rerun execution", slog.String("error", err.Error()), slog.String("original_id", id))
-		writeError(w, r, http.StatusInternalServerError, "internal server error")
+		s.writeInternalError(w, r, "internal server error", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, newExec)
@@ -324,7 +326,7 @@ func (s *RESTServer) optimizeWorkflow(w http.ResponseWriter, r *http.Request) {
 	result, err := s.optimizer.Analyze(r.Context(), id)
 	if err != nil {
 		s.logError(r, "optimization analysis failed", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "optimization analysis failed")
+		s.writeInternalError(w, r, "optimization analysis failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -416,7 +418,7 @@ func (s *RESTServer) replayExecution(w http.ResponseWriter, r *http.Request) {
 	result, err := s.replayManager.CreateReplay(r.Context(), req)
 	if err != nil {
 		s.logError(r, "replay failed", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusInternalServerError, "replay failed")
+		s.writeInternalError(w, r, "replay failed", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
@@ -471,4 +473,20 @@ func writeError(w http.ResponseWriter, r *http.Request, code int, msg string) {
 		resp["request_id"] = reqID
 	}
 	writeJSON(w, code, resp)
+}
+
+// writeInternalError writes an internal server error response. In dev mode, the
+// underlying error string is included in the response body for easier debugging.
+func (s *RESTServer) writeInternalError(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	resp := map[string]interface{}{
+		"error": msg,
+		"code":  http.StatusText(http.StatusInternalServerError),
+	}
+	if reqID := middleware.GetReqID(r.Context()); reqID != "" {
+		resp["request_id"] = reqID
+	}
+	if s.devMode && err != nil {
+		resp["detail"] = err.Error()
+	}
+	writeJSON(w, http.StatusInternalServerError, resp)
 }

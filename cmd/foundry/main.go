@@ -284,7 +284,7 @@ go func() {
 logger.Info("execution tick loop started")
 
 // REST server
-restServer := api.NewRESTServer(handlers, eventBus, logger)
+restServer := api.NewRESTServer(handlers, eventBus, logger, cfg.DevMode)
 httpServer := &http.Server{
 Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),
 Handler:           restServer.Router(),
