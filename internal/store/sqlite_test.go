@@ -588,3 +588,222 @@ func TestUpdateStepExecution_VersionConflict(t *testing.T) {
 		t.Fatalf("expected ErrConcurrentModification, got %v", err)
 	}
 }
+
+func TestGetWorkflow_NotFound_ErrorPath(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetWorkflow(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Error("expected error for nonexistent workflow")
+	}
+}
+
+func TestGetExecution_NotFound_ErrorPath(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetExecution(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Error("expected error for nonexistent execution")
+	}
+}
+
+func TestGetStepExecution_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetStepExecution(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Error("expected error for nonexistent step execution")
+	}
+}
+
+func TestGetStepExecutionByStepID_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetStepExecutionByStepID(context.Background(), "exec-id", "step-id")
+	if err == nil {
+		t.Error("expected error for nonexistent step execution")
+	}
+}
+
+func TestDeleteWorkflow_NotFound_ErrorPath(t *testing.T) {
+	s := newTestStore(t)
+	err := s.DeleteWorkflow(context.Background(), "nonexistent-id")
+	if err == nil {
+		t.Error("expected error for deleting nonexistent workflow")
+	}
+}
+
+func TestListWorkflows_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	_, err := s.ListWorkflows(ctx, 10, 0)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestGetWorkflow_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.GetWorkflow(ctx, "some-id")
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestCountWorkflows_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.CountWorkflows(ctx)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestListExecutions_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.ListExecutions(ctx, "", 10, 0)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestCountExecutions_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.CountExecutions(ctx)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestListRunningExecutions_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.ListRunningExecutions(ctx)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestListStepExecutions_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := s.ListStepExecutions(ctx, "exec-id")
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestCreateWorkflow_CancelledContext(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	wf := model.NewWorkflow("test", "1.0", []model.Step{{ID: "s1", Type: model.StepTypeInference}})
+	err := s.CreateWorkflow(ctx, wf)
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestGetWorkflow_CorruptJSON(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Insert a workflow with corrupt JSON in the definition column
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO workflows (id, name, version, description, cost_budget, definition, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+		"corrupt-id", "corrupt-wf", "1.0", "", 0, "not-valid-json",
+	)
+	if err != nil {
+		t.Fatalf("inserting corrupt workflow: %v", err)
+	}
+
+	_, err = s.GetWorkflow(ctx, "corrupt-id")
+	if err == nil {
+		t.Error("expected error for corrupt JSON in definition")
+	}
+}
+
+func TestListWorkflows_Empty(t *testing.T) {
+	s := newTestStore(t)
+
+	wfs, err := s.ListWorkflows(context.Background(), 10, 0)
+	if err != nil {
+		t.Fatalf("ListWorkflows: %v", err)
+	}
+	if wfs != nil && len(wfs) != 0 {
+		t.Errorf("expected empty list, got %d", len(wfs))
+	}
+}
+
+func TestListRunningExecutions_Empty(t *testing.T) {
+	s := newTestStore(t)
+
+	execs, err := s.ListRunningExecutions(context.Background())
+	if err != nil {
+		t.Fatalf("ListRunningExecutions: %v", err)
+	}
+	if execs != nil && len(execs) != 0 {
+		t.Errorf("expected empty list, got %d", len(execs))
+	}
+}
+
+func TestListExecutions_WithAndWithoutWorkflowID(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Create workflow and execution
+	wf := model.NewWorkflow("test", "1.0", []model.Step{{ID: "s1", Type: model.StepTypeInference}})
+	_ = s.CreateWorkflow(ctx, wf)
+	exec := model.NewExecution(wf.ID, 5.0, nil)
+	_ = s.CreateExecution(ctx, exec)
+
+	// List all
+	execs, err := s.ListExecutions(ctx, "", 10, 0)
+	if err != nil {
+		t.Fatalf("ListExecutions all: %v", err)
+	}
+	if len(execs) != 1 {
+		t.Errorf("expected 1 execution, got %d", len(execs))
+	}
+
+	// List by workflow
+	execs, err = s.ListExecutions(ctx, wf.ID, 10, 0)
+	if err != nil {
+		t.Fatalf("ListExecutions by wf: %v", err)
+	}
+	if len(execs) != 1 {
+		t.Errorf("expected 1 execution, got %d", len(execs))
+	}
+
+	// List by wrong workflow
+	execs, err = s.ListExecutions(ctx, "wrong-id", 10, 0)
+	if err != nil {
+		t.Fatalf("ListExecutions wrong wf: %v", err)
+	}
+	if len(execs) != 0 {
+		t.Errorf("expected 0 executions, got %d", len(execs))
+	}
+}
