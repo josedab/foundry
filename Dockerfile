@@ -23,7 +23,7 @@ COPY --from=builder /foundry /usr/local/bin/foundry
 RUN addgroup -S foundry && adduser -S foundry -G foundry
 USER foundry
 
-EXPOSE 8080
+EXPOSE 8080 9090
 
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
   CMD wget -qO- http://localhost:8080/api/v1/health || exit 1
