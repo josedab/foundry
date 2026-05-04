@@ -183,7 +183,7 @@ func (q *ApprovalQueue) GetRequest(_ context.Context, id string) (*ApprovalReque
 }
 
 // Decide records a reviewer's decision on an approval request.
-func (q *ApprovalQueue) Decide(_ context.Context, decision *ApprovalDecision) error {
+func (q *ApprovalQueue) Decide(ctx context.Context, decision *ApprovalDecision) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -227,9 +227,9 @@ func (q *ApprovalQueue) Decide(_ context.Context, decision *ApprovalDecision) er
 		slog.String("reviewer", decision.ReviewerID))
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		q.sendNotification(ctx, req, string(decision.Action))
+		q.sendNotification(notifyCtx, req, string(decision.Action))
 	}()
 
 	return nil
