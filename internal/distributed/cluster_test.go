@@ -18,7 +18,8 @@ func TestHeartbeat_UpdatesTimestamp(t *testing.T) {
 	node := &WorkerNode{Hostname: "w1", Capacity: 4}
 	reg.Register(node)
 
-	time.Sleep(5 * time.Millisecond)
+	// Ensure clock advances so heartbeat timestamp is strictly after registration
+	time.Sleep(time.Millisecond)
 	before := time.Now().UTC()
 	if err := reg.Heartbeat(node.ID, 2); err != nil {
 		t.Fatal(err)
@@ -189,11 +190,19 @@ func TestLeaderElection_TTLExpiry(t *testing.T) {
 	le := NewLeaderElection(10*time.Millisecond, clusterTestLogger())
 
 	le.TryAcquire("node-1")
-	time.Sleep(20 * time.Millisecond)
 
-	// TTL expired, new leader can take over
-	if !le.TryAcquire("node-2") {
-		t.Fatal("expected node-2 to become leader after TTL expiry")
+	// Poll until TTL expires instead of hard-coded sleep
+	deadline := time.After(500 * time.Millisecond)
+	for {
+		if le.TryAcquire("node-2") {
+			return // success
+		}
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for TTL expiry; node-2 could not become leader")
+		default:
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
 
@@ -225,10 +234,19 @@ func TestLeaderElection_IsLeader_ExpiredTTL(t *testing.T) {
 	le := NewLeaderElection(10*time.Millisecond, clusterTestLogger())
 
 	le.TryAcquire("node-1")
-	time.Sleep(20 * time.Millisecond)
 
-	if le.IsLeader("node-1") {
-		t.Fatal("expected no leader after TTL expiry")
+	// Poll until TTL expires instead of hard-coded sleep
+	deadline := time.After(500 * time.Millisecond)
+	for {
+		if !le.IsLeader("node-1") {
+			return // success — no leader after TTL expiry
+		}
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for TTL expiry; node-1 still leader")
+		default:
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
 
