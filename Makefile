@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -19,7 +19,11 @@ test-coverage: ## Run tests with coverage report (HTML output)
 	$(GO) test -race -coverprofile=coverage.out ./...
 	$(GO) tool cover -html=coverage.out -o coverage.html
 
-lint: ## Run golangci-lint
+lint-install: ## Install golangci-lint if not already installed
+	@which golangci-lint > /dev/null 2>&1 || (echo "Installing golangci-lint..." && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)
+	@echo "golangci-lint is installed"
+
+lint: lint-install ## Run golangci-lint
 	golangci-lint run ./...
 
 fmt: ## Format code with gofmt and goimports
@@ -107,6 +111,39 @@ test-integration: ## Run integration tests against PostgreSQL (starts via docker
 
 docs: ## Build the documentation website
 	cd website && npm run build
+
+doctor: ## Check development environment prerequisites
+	@echo "Checking development prerequisites..."
+	@echo ""
+	@printf "  Go 1.25+:          "; \
+		if command -v go >/dev/null 2>&1; then \
+			ver=$$(go version | grep -oE 'go[0-9]+\.[0-9]+' | sed 's/go//'); \
+			echo "✓ ($$(go version))"; \
+		else echo "✗ not found (install from https://go.dev/dl/)"; fi
+	@printf "  CGO enabled:       "; \
+		if [ "$$(go env CGO_ENABLED 2>/dev/null)" = "1" ]; then \
+			echo "✓"; \
+		else echo "✗ (CGO_ENABLED=0; SQLite requires CGO)"; fi
+	@printf "  golangci-lint:     "; \
+		if command -v golangci-lint >/dev/null 2>&1; then \
+			echo "✓ ($$(golangci-lint --version 2>&1 | head -1))"; \
+		else echo "✗ not found (run: make lint-install)"; fi
+	@printf "  air (hot-reload):  "; \
+		if command -v air >/dev/null 2>&1 || [ -f "$$(go env GOPATH)/bin/air" ]; then \
+			echo "✓"; \
+		else echo "- not found (optional; make dev will install it)"; fi
+	@printf "  Docker:            "; \
+		if command -v docker >/dev/null 2>&1; then \
+			echo "✓ ($$(docker --version 2>&1 | head -1))"; \
+		else echo "- not found (optional; needed for docker-dev and integration tests)"; fi
+	@printf "  Docker Compose:    "; \
+		if docker compose version >/dev/null 2>&1; then \
+			echo "✓ ($$(docker compose version 2>&1))"; \
+		elif command -v docker-compose >/dev/null 2>&1; then \
+			echo "✓ ($$(docker-compose --version 2>&1))"; \
+		else echo "- not found (optional; needed for docker-dev)"; fi
+	@echo ""
+	@echo "Done."
 
 .DEFAULT_GOAL := build
 
