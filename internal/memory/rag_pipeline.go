@@ -452,12 +452,12 @@ func (r *RAGPipeline) Retrieve(ctx context.Context, providerName, query, namespa
 		topK = 5
 	}
 
-	// Embed the query
+	// Embed the query (side effect: provider caches embeddings for the query call)
 	embeddings, err := r.embedder.Embed(ctx, []string{query})
 	if err != nil {
 		return nil, fmt.Errorf("embedding query: %w", err)
 	}
-	_ = embeddings // Embeddings are used internally by the provider during query
+	r.logger.Debug("query embedded", slog.Int("vectors", len(embeddings)))
 
 	results, err := r.manager.Query(ctx, providerName, query, QueryOptions{
 		Namespace: ns,
