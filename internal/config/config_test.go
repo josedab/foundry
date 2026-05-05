@@ -276,3 +276,130 @@ func TestWarnUnknownEnvVars_IgnoresSecrets(t *testing.T) {
 		t.Error("should not warn about FOUNDRY_SECRET_* variables")
 	}
 }
+
+func TestLoad_MultipleInvalidEnvVars(t *testing.T) {
+	os.Setenv("FOUNDRY_HTTP_PORT", "banana")
+	os.Setenv("FOUNDRY_GRPC_PORT", "cherry")
+	os.Setenv("FOUNDRY_DEV_MODE", "maybe")
+	t.Cleanup(func() {
+		os.Unsetenv("FOUNDRY_HTTP_PORT")
+		os.Unsetenv("FOUNDRY_GRPC_PORT")
+		os.Unsetenv("FOUNDRY_DEV_MODE")
+	})
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for multiple invalid env vars")
+	}
+}
+
+func TestLoad_AllEnvVarsSet(t *testing.T) {
+	envs := map[string]string{
+		"FOUNDRY_HTTP_PORT":             "9000",
+		"FOUNDRY_GRPC_PORT":             "9001",
+		"FOUNDRY_DEV_MODE":              "true",
+		"FOUNDRY_DATABASE_URL":          "postgres://localhost/foundry",
+		"FOUNDRY_OTLP_ENDPOINT":         "http://otel:4317",
+		"FOUNDRY_SHUTDOWN_TIMEOUT":      "45s",
+		"FOUNDRY_INFERENCE_WORKERS":     "8",
+		"FOUNDRY_IO_WORKERS":            "16",
+		"FOUNDRY_CPU_WORKERS":           "4",
+		"FOUNDRY_HUMAN_APPROVAL_WORKERS": "2",
+		"FOUNDRY_LOG_LEVEL":             "debug",
+	}
+	for k, v := range envs {
+		os.Setenv(k, v)
+		t.Cleanup(func() { os.Unsetenv(k) })
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.HTTPPort != 9000 {
+		t.Errorf("expected HTTPPort 9000, got %d", cfg.HTTPPort)
+	}
+	if cfg.GRPCPort != 9001 {
+		t.Errorf("expected GRPCPort 9001, got %d", cfg.GRPCPort)
+	}
+	if !cfg.DevMode {
+		t.Error("expected DevMode true")
+	}
+	if cfg.DatabaseURL != "postgres://localhost/foundry" {
+		t.Errorf("unexpected DatabaseURL: %q", cfg.DatabaseURL)
+	}
+	if cfg.ShutdownTimeout != 45*time.Second {
+		t.Errorf("expected ShutdownTimeout 45s, got %v", cfg.ShutdownTimeout)
+	}
+	if cfg.InferenceWorkers != 8 {
+		t.Errorf("expected InferenceWorkers 8, got %d", cfg.InferenceWorkers)
+	}
+	if cfg.LogLevel != "debug" {
+		t.Errorf("expected LogLevel debug, got %s", cfg.LogLevel)
+	}
+}
+
+func TestValidate_RejectsInvalidLogLevel(t *testing.T) {
+	cfg := &Config{
+		HTTPPort:             8080,
+		GRPCPort:             9090,
+		InferenceWorkers:     2,
+		IOWorkers:            4,
+		CPUWorkers:           2,
+		HumanApprovalWorkers: 1,
+		ShutdownTimeout:      30 * time.Second,
+		LogLevel:             "verbose",
+	}
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for invalid log level 'verbose'")
+	}
+}
+
+func TestValidate_AcceptsAllLogLevels(t *testing.T) {
+	for _, level := range []string{"debug", "info", "warn", "error"} {
+		cfg := &Config{
+			HTTPPort:             8080,
+			GRPCPort:             9090,
+			InferenceWorkers:     2,
+			IOWorkers:            4,
+			CPUWorkers:           2,
+			HumanApprovalWorkers: 1,
+			ShutdownTimeout:      30 * time.Second,
+			LogLevel:             level,
+		}
+		if err := cfg.validate(); err != nil {
+			t.Errorf("expected no error for log level %q, got: %v", level, err)
+		}
+	}
+}
+
+func TestKnownEnvVars(t *testing.T) {
+	known := KnownEnvVars()
+	if len(known) == 0 {
+		t.Fatal("expected non-empty known env vars")
+	}
+	// Verify key vars are present
+	has := func(s string) bool {
+		for _, k := range known {
+			if k == s {
+				return true
+			}
+		}
+		return false
+	}
+	for _, k := range []string{"FOUNDRY_HTTP_PORT", "FOUNDRY_LOG_LEVEL", "FOUNDRY_DATABASE_URL"} {
+		if !has(k) {
+			t.Errorf("expected %s in known env vars", k)
+		}
+	}
+}
+
+func TestLoad_InvalidDuration(t *testing.T) {
+	os.Setenv("FOUNDRY_SHUTDOWN_TIMEOUT", "notaduration")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_SHUTDOWN_TIMEOUT") })
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for invalid duration")
+	}
+}
