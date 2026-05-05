@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 )
 
@@ -64,6 +65,7 @@ type SimulatedQueueConsumer struct {
 	input   chan json.RawMessage
 	cancel  context.CancelFunc
 	stopped bool
+	logger  *slog.Logger
 }
 
 // NewSimulatedQueueConsumer creates a SimulatedQueueConsumer for testing.
@@ -72,6 +74,7 @@ func NewSimulatedQueueConsumer(name string, handler func(payload json.RawMessage
 		name:    name,
 		handler: handler,
 		input:   make(chan json.RawMessage, 256),
+		logger:  slog.Default(),
 	}
 }
 
@@ -98,7 +101,11 @@ func (s *SimulatedQueueConsumer) Start(ctx context.Context) error {
 					return
 				}
 				if s.handler != nil {
-					_ = s.handler(msg)
+					if err := s.handler(msg); err != nil {
+						s.logger.Warn("event handler error",
+							slog.String("consumer", s.name),
+							slog.String("error", err.Error()))
+					}
 				}
 			}
 		}

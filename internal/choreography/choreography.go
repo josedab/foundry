@@ -234,7 +234,11 @@ func (r *Router) deliver(ctx context.Context, event *WorkflowEvent) {
 				now := time.Now().UTC()
 				event.DeliveredAt = &now
 				event.Status = DeliveryDelivered
-				_ = r.store.UpdateEventStatus(ctx, event.ID, DeliveryDelivered)
+				if err := r.store.UpdateEventStatus(ctx, event.ID, DeliveryDelivered); err != nil {
+					r.logger.Warn("failed to update event status to delivered",
+						slog.String("event_id", event.ID),
+						slog.String("error", err.Error()))
+				}
 				return
 			}
 			r.logger.Warn("event delivery failed, retrying",
@@ -250,7 +254,11 @@ func (r *Router) deliver(ctx context.Context, event *WorkflowEvent) {
 
 	if len(handlers) > 0 {
 		event.Status = DeliveryFailed
-		_ = r.store.UpdateEventStatus(ctx, event.ID, DeliveryFailed)
+		if err := r.store.UpdateEventStatus(ctx, event.ID, DeliveryFailed); err != nil {
+			r.logger.Warn("failed to update event status to failed",
+				slog.String("event_id", event.ID),
+				slog.String("error", err.Error()))
+		}
 	}
 }
 
@@ -306,7 +314,11 @@ func (r *Router) CompensateSaga(ctx context.Context, execID string) error {
 	}
 
 	exec.Status = SagaCompensating
-	_ = r.store.UpdateSagaExecution(ctx, exec)
+	if err := r.store.UpdateSagaExecution(ctx, exec); err != nil {
+		r.logger.Warn("failed to update saga execution status to compensating",
+			slog.String("saga_exec_id", execID),
+			slog.String("error", err.Error()))
+	}
 
 	// Run compensation steps in reverse order
 	for i := len(exec.CompletedSteps) - 1; i >= 0; i-- {

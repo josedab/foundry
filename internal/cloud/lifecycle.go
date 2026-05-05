@@ -173,7 +173,12 @@ func (tlm *TenantLifecycleManager) Suspend(ctx context.Context, tenantID, reason
 	deps, _ := tlm.controlPlane.ListDeployments(ctx, tenantID)
 	for _, dep := range deps {
 		if dep.Status == "active" {
-			_ = tlm.controlPlane.ScaleDeployment(ctx, tenantID, dep.ID, 0)
+			if err := tlm.controlPlane.ScaleDeployment(ctx, tenantID, dep.ID, 0); err != nil {
+				tlm.logger.Warn("failed to scale down deployment during suspend",
+					slog.String("tenant_id", tenantID),
+					slog.String("deployment_id", dep.ID),
+					slog.String("error", err.Error()))
+			}
 		}
 	}
 
@@ -192,15 +197,28 @@ func (tlm *TenantLifecycleManager) Deactivate(ctx context.Context, tenantID stri
 	}
 
 	// Cancel subscription
-	_ = tlm.billing.CancelSubscription(ctx, tenantID)
+	if err := tlm.billing.CancelSubscription(ctx, tenantID); err != nil {
+		tlm.logger.Warn("failed to cancel subscription during deactivation",
+			slog.String("tenant_id", tenantID),
+			slog.String("error", err.Error()))
+	}
 
 	// Terminate environment
-	_ = tlm.dataPlane.TerminateEnvironment(ctx, tenantID)
+	if err := tlm.dataPlane.TerminateEnvironment(ctx, tenantID); err != nil {
+		tlm.logger.Warn("failed to terminate environment during deactivation",
+			slog.String("tenant_id", tenantID),
+			slog.String("error", err.Error()))
+	}
 
 	// Revoke all API keys
 	keys := tlm.keyManager.ListKeys(ctx, tenantID)
 	for _, key := range keys {
-		_ = tlm.keyManager.RevokeKey(ctx, key.ID)
+		if err := tlm.keyManager.RevokeKey(ctx, key.ID); err != nil {
+			tlm.logger.Warn("failed to revoke API key during deactivation",
+				slog.String("tenant_id", tenantID),
+				slog.String("key_id", key.ID),
+				slog.String("error", err.Error()))
+		}
 	}
 
 	tlm.logger.Info("tenant deactivated",

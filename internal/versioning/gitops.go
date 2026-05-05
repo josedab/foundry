@@ -273,7 +273,12 @@ func (gm *GitOpsManager) EvaluateCanary(workflowName string) (string, error) {
 		// Trigger rollback
 		canary.Status = "rolling_back"
 		gm.versionStore.RemoveCanary(workflowName)
-		_ = gm.versionStore.Rollback(workflowName, canary.OldVersion)
+		if err := gm.versionStore.Rollback(workflowName, canary.OldVersion); err != nil {
+			gm.logger.Warn("failed to rollback after error rate threshold exceeded",
+				slog.String("workflow", workflowName),
+				slog.String("version", canary.OldVersion),
+				slog.String("error", err.Error()))
+		}
 		now := time.Now().UTC()
 		canary.CompletedAt = &now
 		canary.Status = "failed"
@@ -288,7 +293,12 @@ func (gm *GitOpsManager) EvaluateCanary(workflowName string) (string, error) {
 	if metricsNew.AvgLatencyMs > canary.RollbackConfig.LatencyThreshold && canary.RollbackConfig.LatencyThreshold > 0 {
 		canary.Status = "rolling_back"
 		gm.versionStore.RemoveCanary(workflowName)
-		_ = gm.versionStore.Rollback(workflowName, canary.OldVersion)
+		if err := gm.versionStore.Rollback(workflowName, canary.OldVersion); err != nil {
+			gm.logger.Warn("failed to rollback after latency threshold exceeded",
+				slog.String("workflow", workflowName),
+				slog.String("version", canary.OldVersion),
+				slog.String("error", err.Error()))
+		}
 		now := time.Now().UTC()
 		canary.CompletedAt = &now
 		canary.Status = "failed"
@@ -309,7 +319,12 @@ func (gm *GitOpsManager) PromoteCanary(workflowName string) error {
 		return fmt.Errorf("no active canary for %s", workflowName)
 	}
 
-	_ = gm.versionStore.Rollback(workflowName, canary.NewVersion)
+	if err := gm.versionStore.Rollback(workflowName, canary.NewVersion); err != nil {
+		gm.logger.Warn("failed to promote canary version",
+			slog.String("workflow", workflowName),
+			slog.String("version", canary.NewVersion),
+			slog.String("error", err.Error()))
+	}
 	now := time.Now().UTC()
 	canary.CompletedAt = &now
 	canary.Status = "completed"
