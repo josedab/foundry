@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,7 +53,7 @@ func (cr *ConflictResolver) Resolve(outputs map[string]json.RawMessage, prioriti
 		bestPriority := -1
 		for agentID := range outputs {
 			p := priorities[agentID]
-			if p > bestPriority {
+			if p > bestPriority || (p == bestPriority && (bestAgent == "" || agentID < bestAgent)) {
 				bestPriority = p
 				bestAgent = agentID
 			}
@@ -109,13 +110,17 @@ func (o *Orchestrator) InitiateConsensus(topic string, agentIDs []string, strate
 	// Broadcast consensus request
 	content, _ := json.Marshal(req)
 	for _, agentID := range agentIDs {
-		_ = o.SendMessage(AgentMessage{
+		if err := o.SendMessage(AgentMessage{
 			From:      "orchestrator",
 			To:        agentID,
 			Type:      "consensus",
 			Content:   content,
 			Timestamp: time.Now().UTC(),
-		})
+		}); err != nil {
+			o.logger.Warn("failed to send consensus request",
+				slog.String("agent_id", agentID),
+				slog.String("error", err.Error()))
+		}
 	}
 
 	return req, nil
@@ -184,10 +189,16 @@ func (o *Orchestrator) evaluateConsensus(req *ConsensusRequest) {
 			}
 		}
 	case "weighted":
-		// Simple max-vote wins for weighted
+		// Simple max-vote wins for weighted; ties broken by lexicographic order
+		var options []string
+		for v := range voteCounts {
+			options = append(options, v)
+		}
+		sort.Strings(options)
 		maxVote := ""
 		maxCount := 0
-		for v, count := range voteCounts {
+		for _, v := range options {
+			count := voteCounts[v]
 			if count > maxCount {
 				maxCount = count
 				maxVote = v
