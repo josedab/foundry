@@ -18,6 +18,9 @@ func slackHandler(ctx context.Context, step model.Step, input []byte) ([]byte, f
 	if webhookURL == "" {
 		return nil, 0, fmt.Errorf("notify.slack: webhook_url is required")
 	}
+	if err := validateURL(webhookURL); err != nil {
+		return nil, 0, fmt.Errorf("notify.slack: %w", err)
+	}
 
 	channel := configutil.String(step.Config, "channel", "")
 	text := configutil.String(step.Config, "text", "")

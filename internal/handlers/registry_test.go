@@ -7,11 +7,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/foundry-ai/foundry/internal/model"
 )
+
+func TestMain(m *testing.M) {
+	skipURLValidation = true
+	os.Exit(m.Run())
+}
 
 func newTestRegistry() *Registry {
 	return NewRegistry(slog.Default())

@@ -22,6 +22,9 @@ func httpRequestHandler(ctx context.Context, step model.Step, input []byte) ([]b
 	if url == "" {
 		return nil, 0, fmt.Errorf("http.request: url is required")
 	}
+	if err := validateURL(url); err != nil {
+		return nil, 0, fmt.Errorf("http.request: %w", err)
+	}
 
 	headersMap := configutil.StringMap(step.Config, "headers")
 
