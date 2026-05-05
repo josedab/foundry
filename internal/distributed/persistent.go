@@ -43,6 +43,11 @@ func NewPersistentWorkerRegistry(store DurableStore, logger *slog.Logger) *Persi
 
 // Register adds a worker and persists it.
 func (r *PersistentWorkerRegistry) Register(node *WorkerNode) error {
+	return r.RegisterContext(context.Background(), node)
+}
+
+// RegisterContext adds a worker and persists it, respecting the caller's context.
+func (r *PersistentWorkerRegistry) RegisterContext(ctx context.Context, node *WorkerNode) error {
 	if err := r.WorkerRegistry.Register(node); err != nil {
 		return err
 	}
@@ -50,9 +55,9 @@ func (r *PersistentWorkerRegistry) Register(node *WorkerNode) error {
 	if err != nil {
 		return fmt.Errorf("marshaling worker: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	pctx, cancel := context.WithTimeout(ctx, persistTimeout)
 	defer cancel()
-	if err := r.store.Put(ctx, workerBucket, node.ID, data); err != nil {
+	if err := r.store.Put(pctx, workerBucket, node.ID, data); err != nil {
 		r.logger.Warn("failed to persist worker registration",
 			slog.String("worker_id", node.ID),
 			slog.String("error", err.Error()))
@@ -62,10 +67,15 @@ func (r *PersistentWorkerRegistry) Register(node *WorkerNode) error {
 
 // Deregister removes a worker from memory and storage.
 func (r *PersistentWorkerRegistry) Deregister(workerID string) {
+	r.DeregisterContext(context.Background(), workerID)
+}
+
+// DeregisterContext removes a worker from memory and storage, respecting the caller's context.
+func (r *PersistentWorkerRegistry) DeregisterContext(ctx context.Context, workerID string) {
 	r.WorkerRegistry.Deregister(workerID)
-	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	pctx, cancel := context.WithTimeout(ctx, persistTimeout)
 	defer cancel()
-	if err := r.store.Delete(ctx, workerBucket, workerID); err != nil {
+	if err := r.store.Delete(pctx, workerBucket, workerID); err != nil {
 		r.logger.Warn("failed to delete worker from store",
 			slog.String("worker_id", workerID),
 			slog.String("error", err.Error()))
@@ -113,14 +123,14 @@ func NewPersistentTaskQueue(store DurableStore, logger *slog.Logger) *Persistent
 // Enqueue adds a task and persists it.
 func (q *PersistentTaskQueue) Enqueue(task *ClusterTask) {
 	q.TaskQueue.Enqueue(task)
-	q.persist(task)
+	q.persist(context.Background(), task)
 }
 
 // Claim claims a task and updates persistent state.
 func (q *PersistentTaskQueue) Claim(workerID, poolType string) *ClusterTask {
 	task := q.TaskQueue.Claim(workerID, poolType)
 	if task != nil {
-		q.persist(task)
+		q.persist(context.Background(), task)
 	}
 	return task
 }
@@ -136,7 +146,7 @@ func (q *PersistentTaskQueue) Complete(taskID string) {
 	}
 	q.mu.Unlock()
 	if task != nil {
-		q.persist(&taskCopy)
+		q.persist(context.Background(), &taskCopy)
 	}
 }
 
@@ -151,19 +161,64 @@ func (q *PersistentTaskQueue) Fail(taskID string) {
 	}
 	q.mu.Unlock()
 	if task != nil {
-		q.persist(&taskCopy)
+		q.persist(context.Background(), &taskCopy)
 	}
 }
 
-func (q *PersistentTaskQueue) persist(task *ClusterTask) {
+// EnqueueContext adds a task and persists it, respecting the caller's context.
+func (q *PersistentTaskQueue) EnqueueContext(ctx context.Context, task *ClusterTask) {
+	q.TaskQueue.Enqueue(task)
+	q.persist(ctx, task)
+}
+
+// ClaimContext claims a task and updates persistent state, respecting the caller's context.
+func (q *PersistentTaskQueue) ClaimContext(ctx context.Context, workerID, poolType string) *ClusterTask {
+	task := q.TaskQueue.Claim(workerID, poolType)
+	if task != nil {
+		q.persist(ctx, task)
+	}
+	return task
+}
+
+// CompleteContext marks a task complete and updates storage, respecting the caller's context.
+func (q *PersistentTaskQueue) CompleteContext(ctx context.Context, taskID string) {
+	q.TaskQueue.Complete(taskID)
+	q.mu.Lock()
+	task := q.tasks[taskID]
+	var taskCopy ClusterTask
+	if task != nil {
+		taskCopy = *task
+	}
+	q.mu.Unlock()
+	if task != nil {
+		q.persist(ctx, &taskCopy)
+	}
+}
+
+// FailContext marks a task failed and updates storage, respecting the caller's context.
+func (q *PersistentTaskQueue) FailContext(ctx context.Context, taskID string) {
+	q.TaskQueue.Fail(taskID)
+	q.mu.Lock()
+	task := q.tasks[taskID]
+	var taskCopy ClusterTask
+	if task != nil {
+		taskCopy = *task
+	}
+	q.mu.Unlock()
+	if task != nil {
+		q.persist(ctx, &taskCopy)
+	}
+}
+
+func (q *PersistentTaskQueue) persist(ctx context.Context, task *ClusterTask) {
 	data, err := json.Marshal(task)
 	if err != nil {
 		q.logger.Warn("failed to marshal task", slog.String("error", err.Error()))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+	pctx, cancel := context.WithTimeout(ctx, persistTimeout)
 	defer cancel()
-	if err := q.store.Put(ctx, taskBucket, task.ID, data); err != nil {
+	if err := q.store.Put(pctx, taskBucket, task.ID, data); err != nil {
 		q.logger.Warn("failed to persist task",
 			slog.String("task_id", task.ID),
 			slog.String("error", err.Error()))
@@ -228,6 +283,11 @@ func NewPersistentLeaderElection(ttl time.Duration, store DurableStore, logger *
 
 // TryAcquire attempts to become leader and persists the result.
 func (le *PersistentLeaderElection) TryAcquire(candidateID string) bool {
+	return le.TryAcquireContext(context.Background(), candidateID)
+}
+
+// TryAcquireContext attempts to become leader and persists the result, respecting the caller's context.
+func (le *PersistentLeaderElection) TryAcquireContext(ctx context.Context, candidateID string) bool {
 	acquired := le.LeaderElection.TryAcquire(candidateID)
 	if acquired {
 		record := leaderRecord{LeaderID: candidateID, ElectedAt: time.Now().UTC()}
@@ -236,9 +296,9 @@ func (le *PersistentLeaderElection) TryAcquire(candidateID string) bool {
 			le.logger.Error("failed to marshal leader record", slog.String("error", err.Error()))
 			return acquired
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+		pctx, cancel := context.WithTimeout(ctx, persistTimeout)
 		defer cancel()
-		if err := le.store.Put(ctx, leaderBucket, leaderKey, data); err != nil {
+		if err := le.store.Put(pctx, leaderBucket, leaderKey, data); err != nil {
 			le.logger.Warn("failed to persist leader election",
 				slog.String("error", err.Error()))
 		}
