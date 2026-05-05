@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -338,5 +339,88 @@ func TestLatencyClass_AllTypes(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("LatencyClass(%s) = %s, want %s", tt.input, got, tt.want)
 		}
+	}
+}
+
+func TestScheduleExecution_StoreError(t *testing.T) {
+	ms := newMockStore()
+	ms.createStepErr = errors.New("store fail")
+	tracker := cost.NewTracker()
+	scheduler := NewScheduler(ms, tracker, slog.Default())
+
+	wf := &model.Workflow{
+		ID: "wf-err",
+		Steps: []model.Step{
+			{ID: "a", Type: model.StepTypeIO},
+		},
+	}
+	exec := model.NewExecution(wf.ID, 0, nil)
+
+	err := scheduler.ScheduleExecution(context.Background(), exec, wf)
+	if err == nil {
+		t.Fatal("expected error from store when creating step execution")
+	}
+}
+
+func TestScheduleExecution_NoBudget(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	scheduler := NewScheduler(ms, tracker, slog.Default())
+
+	wf := &model.Workflow{
+		ID:         "wf-nobudget",
+		CostBudget: 0,
+		Steps: []model.Step{
+			{ID: "a", Type: model.StepTypeIO},
+		},
+	}
+	exec := model.NewExecution(wf.ID, 0, nil)
+
+	err := scheduler.ScheduleExecution(context.Background(), exec, wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if exec.Status != model.ExecutionRunning {
+		t.Errorf("expected running, got %s", exec.Status)
+	}
+}
+
+func TestTick_MultipleReadySteps(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	scheduler := NewScheduler(ms, tracker, slog.Default())
+
+	wf := &model.Workflow{
+		ID: "wf-multi",
+		Steps: []model.Step{
+			{ID: "a", Type: model.StepTypeIO},
+			{ID: "b", Type: model.StepTypeInference},
+			{ID: "c", Type: model.StepTypeCPU},
+		},
+	}
+	exec := model.NewExecution(wf.ID, 0, nil)
+	scheduler.ScheduleExecution(context.Background(), exec, wf)
+
+	dispatched, err := scheduler.Tick(context.Background(), exec, wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	total := 0
+	for _, steps := range dispatched {
+		total += len(steps)
+	}
+	if total != 3 {
+		t.Errorf("expected 3 dispatched steps, got %d", total)
+	}
+	// Verify grouping by latency class
+	if _, ok := dispatched["io"]; !ok {
+		t.Error("expected io class in dispatched")
+	}
+	if _, ok := dispatched["inference"]; !ok {
+		t.Error("expected inference class in dispatched")
+	}
+	if _, ok := dispatched["cpu"]; !ok {
+		t.Error("expected cpu class in dispatched")
 	}
 }
