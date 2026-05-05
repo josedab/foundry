@@ -4,7 +4,6 @@
 package collaboration
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -475,6 +474,3 @@ func writeCollabJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v) //nolint:errcheck
 }
-
-// Silence unused import
-var _ = context.Background
