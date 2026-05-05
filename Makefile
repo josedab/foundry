@@ -1,5 +1,6 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose api-docs changelog
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose api-docs changelog \
+       test-pkg coverage-summary lint-fix test-watch api-check
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -25,12 +26,19 @@ test-coverage: ## Run tests with coverage report (HTML output)
 	$(GO) test -race -coverprofile=coverage.out ./...
 	$(GO) tool cover -html=coverage.out -o coverage.html
 
+coverage-summary: ## Run tests with coverage and print summary to terminal
+	$(GO) test -race -coverprofile=coverage.out ./...
+	$(GO) tool cover -func=coverage.out | tail -1
+
 lint-install: ## Install golangci-lint if not already installed
 	@which golangci-lint > /dev/null 2>&1 || (echo "Installing golangci-lint..." && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)
 	@echo "golangci-lint is installed"
 
 lint: lint-install ## Run golangci-lint
 	golangci-lint run ./...
+
+lint-fix: lint-install ## Auto-fix lint issues where possible
+	golangci-lint run --fix ./...
 
 fmt: ## Format code with gofmt and goimports
 	@which goimports > /dev/null 2>&1 || (echo "Installing goimports..." && go install golang.org/x/tools/cmd/goimports@latest)
@@ -43,6 +51,9 @@ clean: ## Remove build artifacts, coverage files, and dev database
 
 test-one: ## Run a single test (usage: make test-one RUN=TestName PKG=./path)
 	$(GO) test -race -count=1 -run $(RUN) $(PKG)
+
+test-pkg: ## Run all tests in a single package (usage: make test-pkg PKG=./internal/api)
+	$(GO) test -race -count=1 $(PKG)
 
 run: build ## Build and run the foundry server
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; ./bin/$(BINARY_NAME)
@@ -176,3 +187,11 @@ setup: ## One-command project bootstrap (env + hooks + build)
 	@$(MAKE) install-hooks
 	@$(MAKE) build
 	@echo "Setup complete! Run 'make run' or 'make dev' to start the server."
+
+test-watch: ## Watch .go files and re-run tests on change (installs watchexec if missing)
+	@command -v watchexec >/dev/null 2>&1 || { echo "watchexec not found. Install: brew install watchexec (macOS) or cargo install watchexec-cli"; exit 1; }
+	watchexec -e go -- $(GO) test -race -count=1 ./...
+
+api-check: ## Check public SDK API for backwards-incompatible changes
+	@which gorelease > /dev/null 2>&1 || (echo "Installing gorelease..." && go install golang.org/x/exp/cmd/gorelease@latest)
+	gorelease

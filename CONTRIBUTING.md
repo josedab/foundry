@@ -83,10 +83,14 @@ Run `make help` for a quick reference. The full list:
 | `make test` | Run all tests with race detection (`-race` flag enabled) |
 | `make test-verbose` | Run all tests with verbose output (includes race detection) |
 | `make test-one` | Run a single test (`make test-one RUN=TestName PKG=./path`) |
+| `make test-pkg` | Run all tests in a single package (`make test-pkg PKG=./internal/api`) |
 | `make test-coverage` | Run tests with coverage report (HTML output) |
+| `make coverage-summary` | Run tests with coverage and print summary to terminal |
 | `make test-integration` | Run integration tests against PostgreSQL (starts via Docker) |
+| `make test-watch` | Watch `.go` files and re-run tests on change (requires `watchexec`) |
 | `make bench` | Run all benchmarks with memory stats |
 | `make lint` | Run `golangci-lint` |
+| `make lint-fix` | Auto-fix lint issues where possible |
 | `make fmt` | Format code with `gofmt` and `goimports` (auto-installs `goimports` if missing) |
 | `make check` | Run `fmt`, `lint`, and `test` in sequence |
 | `make run` | Build and run the Foundry server (auto-loads `.env` if present) |
@@ -98,6 +102,7 @@ Run `make help` for a quick reference. The full list:
 | `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
 | `make verify-deps` | Verify and tidy Go module dependencies |
 | `make release` | Create a release with `goreleaser` |
+| `make api-check` | Check public SDK API for backwards-incompatible changes |
 | `make docker-build` | Build the Docker image |
 | `make docker-up` | Start all services via Docker Compose |
 | `make docker-down` | Stop all services and remove volumes |
