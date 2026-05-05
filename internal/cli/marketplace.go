@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/foundry-ai/foundry/internal/marketplace"
 	"gopkg.in/yaml.v3"
@@ -46,6 +47,18 @@ func init() {
 				Usage:       "",
 				Run:         runMarketplaceTrending,
 			},
+			"browse": {
+				Name:        "browse",
+				Description: "Browse templates by category",
+				Usage:       "[category]",
+				Run:         runMarketplaceBrowse,
+			},
+			"info": {
+				Name:        "info",
+				Description: "Show detailed template information",
+				Usage:       "<template-id>",
+				Run:         runMarketplaceInfo,
+			},
 		},
 	})
 }
@@ -53,6 +66,19 @@ func init() {
 func newMarketplaceRegistry() *marketplace.Registry {
 	store := marketplace.NewInMemoryTemplateStore()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	// Seed with production templates
+	ctx := context.Background()
+	for _, t := range marketplace.GetProductionTemplates() {
+		tpl := t
+		store.Create(ctx, &tpl) //nolint:errcheck
+	}
+	// Also seed with builtin templates
+	for _, t := range marketplace.BuiltinTemplates() {
+		tpl := t
+		store.Create(ctx, &tpl) //nolint:errcheck
+	}
+
 	return marketplace.NewRegistry(store, logger)
 }
 
@@ -152,6 +178,13 @@ func runMarketplaceList(_ []string) error {
 func runMarketplaceTrending(_ []string) error {
 	store := marketplace.NewInMemoryTemplateStore()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	ctx := context.Background()
+	for _, t := range marketplace.GetProductionTemplates() {
+		tpl := t
+		store.Create(ctx, &tpl) //nolint:errcheck
+	}
+
 	registry := marketplace.NewRegistry(store, logger)
 	hub := marketplace.NewCommunityHub(registry, logger)
 
@@ -162,5 +195,65 @@ func runMarketplaceTrending(_ []string) error {
 
 	fmt.Println("🔥 Trending Templates:")
 	fmt.Print(marketplace.FormatTemplateList(templates))
+	return nil
+}
+
+func runMarketplaceBrowse(args []string) error {
+	registry := newMarketplaceRegistry()
+
+	category := ""
+	if len(args) > 0 {
+		category = args[0]
+	}
+
+	filter := marketplace.Filter{
+		Category: category,
+		Limit:    50,
+		SortBy:   "downloads",
+	}
+
+	templates, err := registry.Search(context.Background(), filter)
+	if err != nil {
+		return fmt.Errorf("browse failed: %w", err)
+	}
+
+	if category != "" {
+		fmt.Printf("📂 Templates in category '%s':\n", category)
+	} else {
+		fmt.Println("📂 All Templates (sorted by downloads):")
+		fmt.Println("  Categories: ai, data_pipeline, automation, devops, content_generation, analytics, agents")
+		fmt.Println()
+	}
+
+	fmt.Print(marketplace.FormatTemplateList(templates))
+	return nil
+}
+
+func runMarketplaceInfo(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: foundry marketplace info <template-id>")
+	}
+
+	registry := newMarketplaceRegistry()
+	tmpl, err := registry.Get(context.Background(), args[0])
+	if err != nil {
+		return fmt.Errorf("template not found: %w", err)
+	}
+
+	fmt.Printf("📦 %s v%s\n", tmpl.Name, tmpl.Version)
+	fmt.Printf("   Author:    %s\n", tmpl.Author)
+	fmt.Printf("   Category:  %s\n", tmpl.Category)
+	fmt.Printf("   Rating:    %.1f ⭐\n", tmpl.Rating)
+	fmt.Printf("   Downloads: %d\n", tmpl.Downloads)
+	if len(tmpl.Tags) > 0 {
+		fmt.Printf("   Tags:      %s\n", strings.Join(tmpl.Tags, ", "))
+	}
+	fmt.Printf("   Description: %s\n", tmpl.Description)
+	if len(tmpl.Metadata) > 0 {
+		fmt.Println("   Metadata:")
+		for k, v := range tmpl.Metadata {
+			fmt.Printf("     %s: %s\n", k, v)
+		}
+	}
 	return nil
 }
