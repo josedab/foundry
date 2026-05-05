@@ -338,6 +338,113 @@ See each SDK's README for detailed usage and examples.
 | `POST` | `/api/v1/templates/resolve` | Resolve template with parameters |
 | `POST` | `/api/v1/webhooks/inbound` | Create inbound webhook endpoint |
 | `GET` | `/api/v1/webhooks/inbound` | List inbound webhook endpoints |
+| `POST` | `/api/v1/triggers` | Create a trigger |
+| `DELETE` | `/api/v1/triggers/{id}` | Remove a trigger |
+| `POST` | `/api/v1/triggers/{id}/test` | Test a trigger |
+| `POST` | `/api/v1/triggers/dlq/{eventId}/retry` | Retry a dead-letter queue entry |
+| `GET` | `/api/v1/triggers` | List triggers |
+| `GET` | `/api/v1/triggers/{id}/events` | Get events for a trigger |
+| `GET` | `/api/v1/triggers/dlq` | Get dead-letter queue entries |
+| `GET` | `/api/v1/triggers/stats` | Get trigger statistics |
+| `POST` | `/api/v1/optimizer/{workflowId}/analyze` | Analyze workflow for optimizations |
+| `POST` | `/api/v1/optimizer/{workflowId}/apply` | Apply optimizer recommendations |
+| `POST` | `/api/v1/optimizer/{workflowId}/auto-apply` | Auto-apply optimizer recommendations |
+| `POST` | `/api/v1/optimizer/feedback` | Record optimizer feedback |
+| `GET` | `/api/v1/optimizer/effectiveness` | Get optimizer effectiveness metrics |
+| `GET` | `/api/v1/optimizer/profiles/{stepId}` | Get optimizer profiles for a step |
+| `GET` | `/api/v1/optimizer/decisions` | Get optimizer decision log |
+| `GET` | `/api/v1/optimizer/{workflowId}/dry-run` | Dry-run optimizer analysis |
+| `POST` | `/api/v1/versions` | Store a new workflow version |
+| `POST` | `/api/v1/versions/{name}/canary` | Set canary version |
+| `DELETE` | `/api/v1/versions/{name}/canary` | Remove canary version |
+| `POST` | `/api/v1/versions/{name}/canary/policy` | Set canary promotion policy |
+| `POST` | `/api/v1/versions/{name}/rollout` | Start a version rollout |
+| `POST` | `/api/v1/versions/{name}/rollout/advance` | Advance rollout to next stage |
+| `POST` | `/api/v1/versions/{name}/rollback` | Rollback to a previous version |
+| `POST` | `/api/v1/versions/{name}/route` | Set version routing rules |
+| `GET` | `/api/v1/versions/{name}` | List versions for a workflow |
+| `GET` | `/api/v1/versions/{name}/latest` | Get latest version |
+| `GET` | `/api/v1/versions/{name}/{version}` | Get a specific version |
+| `GET` | `/api/v1/versions/{name}/canary` | Get canary configuration |
+| `GET` | `/api/v1/versions/{name}/metrics` | Get version metrics |
+| `GET` | `/api/v1/versions/rollback-history` | Get rollback history |
+| `POST` | `/api/v1/analytics/budgets` | Set an analytics budget |
+| `GET` | `/api/v1/analytics/summary` | Get analytics summary |
+| `GET` | `/api/v1/analytics/cost-trends` | Get cost trend analytics |
+| `GET` | `/api/v1/analytics/model-usage` | Get model usage analytics |
+| `GET` | `/api/v1/analytics/latency` | Get latency analytics |
+| `GET` | `/api/v1/analytics/anomalies` | Get anomaly detection results |
+| `GET` | `/api/v1/analytics/patterns` | Get usage pattern analytics |
+| `GET` | `/api/v1/analytics/forecast` | Get usage forecast |
+| `GET` | `/api/v1/analytics/alerts` | Get analytics alerts |
+| `POST` | `/api/v1/marketplace/publish` | Publish template to marketplace |
+| `POST` | `/api/v1/marketplace/templates/{id}/install` | Install a marketplace template |
+| `DELETE` | `/api/v1/marketplace/templates/{id}` | Delete a marketplace template |
+| `POST` | `/api/v1/marketplace/templates/{id}/review` | Add a template review |
+| `POST` | `/api/v1/marketplace/templates/{id}/fork` | Fork a marketplace template |
+| `GET` | `/api/v1/marketplace/search` | Search the marketplace |
+| `GET` | `/api/v1/marketplace/templates/{id}` | Get a marketplace template |
+| `GET` | `/api/v1/marketplace/templates/{id}/reviews` | Get template reviews |
+| `GET` | `/api/v1/marketplace/templates/{id}/stats` | Get template statistics |
+| `GET` | `/api/v1/marketplace/trending` | Get trending templates |
+| `GET` | `/api/v1/marketplace/categories` | List marketplace categories |
+| `GET` | `/api/v1/marketplace/builtin` | List built-in templates |
+| `POST` | `/api/v1/debugger/{executionId}/breakpoints` | Set a breakpoint |
+| `DELETE` | `/api/v1/debugger/{executionId}/breakpoints/{stepId}` | Remove a breakpoint |
+| `POST` | `/api/v1/debugger/{executionId}/checkpoints` | Create a debugger checkpoint |
+| `POST` | `/api/v1/debugger/checkpoints/{checkpointId}/replay` | Replay from checkpoint |
+| `POST` | `/api/v1/debugger/sessions` | Create a debugger session |
+| `POST` | `/api/v1/debugger/sessions/{sessionId}/join` | Join a debugger session |
+| `POST` | `/api/v1/debugger/sessions/{sessionId}/annotate` | Add a session annotation |
+| `GET` | `/api/v1/debugger/{executionId}/breakpoints` | List breakpoints |
+| `GET` | `/api/v1/debugger/{executionId}/dag` | Get debugger DAG view |
+| `GET` | `/api/v1/debugger/{executionId}/timeline` | Get debugger timeline |
+| `GET` | `/api/v1/debugger/{executionId}/inspect/{stepId}` | Inspect step in debugger |
+| `GET` | `/api/v1/debugger/{executionId}/scrubber` | Get scrubber data |
+| `GET` | `/api/v1/debugger/{executionId}/states` | Get execution state snapshots |
+| `GET` | `/api/v1/debugger/{executionId}/diff` | Get state diff between steps |
+| `GET` | `/api/v1/debugger/{executionId}/checkpoints` | List debugger checkpoints |
+| `GET` | `/api/v1/debugger/sessions/{sessionId}` | Get a debugger session |
+| `GET` | `/api/v1/debugger/{executionId}/cost-breakdown` | Get debugger cost breakdown |
+| `POST` | `/api/v1/testing/run` | Run workflow tests |
+| `POST` | `/api/v1/testing/lint` | Lint workflow tests |
+| `POST` | `/api/v1/testing/suite` | Run a test suite |
+| `GET` | `/api/v1/testing/report` | Get test report |
+| `POST` | `/api/v1/cache/invalidate` | Invalidate cache entries |
+| `POST` | `/api/v1/cache/clear` | Clear all cache entries |
+| `PUT` | `/api/v1/cache/config` | Update cache configuration |
+| `GET` | `/api/v1/cache/config` | Get cache configuration |
+| `GET` | `/api/v1/cache/stats` | Get cache statistics |
+| `POST` | `/api/v1/playground/workspaces` | Create a playground workspace |
+| `DELETE` | `/api/v1/playground/workspaces/{id}` | Delete a playground workspace |
+| `POST` | `/api/v1/playground/workspaces/{id}/sessions` | Create a playground session |
+| `POST` | `/api/v1/playground/workspaces/{wsId}/sessions/{sessId}/edit` | Apply an edit in session |
+| `POST` | `/api/v1/playground/workspaces/{wsId}/sessions/{sessId}/undo` | Undo last edit |
+| `POST` | `/api/v1/playground/workspaces/{wsId}/sessions/{sessId}/redo` | Redo last undo |
+| `POST` | `/api/v1/playground/preview` | Preview a workflow |
+| `POST` | `/api/v1/playground/live-test` | Run a live test |
+| `POST` | `/api/v1/playground/compare` | Compare workflow versions |
+| `POST` | `/api/v1/playground/lint` | Lint a workflow |
+| `POST` | `/api/v1/playground/sessions/{sessId}/collab` | Create collaboration session |
+| `POST` | `/api/v1/playground/sessions/{sessId}/collab/join` | Join collaboration session |
+| `POST` | `/api/v1/playground/sessions/{sessId}/collab/comment` | Add a collaboration comment |
+| `POST` | `/api/v1/playground/sessions/{sessId}/collab/comments/{commentId}/resolve` | Resolve a comment |
+| `POST` | `/api/v1/playground/templates` | Register a playground template |
+| `POST` | `/api/v1/playground/experiments` | Create a playground experiment |
+| `GET` | `/api/v1/playground/workspaces` | List playground workspaces |
+| `GET` | `/api/v1/playground/workspaces/{id}` | Get a playground workspace |
+| `GET` | `/api/v1/playground/workspaces/{wsId}/sessions/{sessId}` | Get a playground session |
+| `GET` | `/api/v1/playground/sessions/{sessId}/collab/members` | List collaboration members |
+| `GET` | `/api/v1/playground/sessions/{sessId}/collab/comments` | List collaboration comments |
+| `GET` | `/api/v1/playground/templates` | List playground templates |
+| `GET` | `/api/v1/playground/experiments/{id}` | Get a playground experiment |
+| `POST` | `/api/v1/sandbox/create` | Create a sandbox environment |
+| `POST` | `/api/v1/sandbox/{id}/run` | Run workflow in sandbox |
+| `GET` | `/api/v1/sandbox/{id}` | Get a sandbox environment |
+| `GET` | `/api/v1/sandbox/share/{token}` | Get shared sandbox by token |
+| `GET` | `/api/v1/sandbox/{id}/share-url` | Get sandbox share URL |
+| `GET` | `/api/v1/sandbox/recent` | List recent sandboxes |
+| `GET` | `/api/v1/sandbox/examples` | List sandbox examples |
 | `POST` | `/webhooks/*` | Handle inbound webhook (no auth) |
 | `GET` | `/api/docs` | OpenAPI specification |
 | `GET` | `/dashboard` | Embedded web dashboard |
@@ -607,6 +714,8 @@ All configuration is via environment variables:
 | `VAULT_ADDR` | _(unset)_ | HashiCorp Vault address; enables Vault secrets backend |
 | `VAULT_TOKEN` | _(unset)_ | Vault authentication token |
 | `VAULT_SECRET_PATH` | `secret/data/foundry` | Vault KV v2 secret path |
+| `OTEL_EXPORTER_OTLP_INSECURE` | _(unset)_ | Set to `true` for insecure OTLP gRPC connections |
+| `FOUNDRY_TEST_POSTGRES_URL` | _(unset)_ | PostgreSQL URL for integration tests |
 
 > **Note:** At least one LLM provider API key is required for inference steps. See `.env.example` for a full template.
 
