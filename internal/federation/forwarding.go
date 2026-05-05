@@ -128,8 +128,8 @@ type StepForwardResult struct {
 
 // DelegatedCredentials carries credentials for cross-region execution.
 type DelegatedCredentials struct {
-	APIKeys map[string]string `json:"api_keys,omitempty"` // provider → key
-	Token   string            `json:"token,omitempty"`
+	APIKeys map[string]string `json:"-"` // provider → key
+	Token   string            `json:"-"`
 	Expiry  time.Time         `json:"expiry,omitempty"`
 }
 
