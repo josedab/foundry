@@ -13,6 +13,7 @@ import (
 	"github.com/foundry-ai/foundry/internal/dashboard"
 )
 
+// setupRoutes configures all HTTP routes, middleware, and authentication.
 func (s *RESTServer) setupRoutes() {
 	r := s.router
 

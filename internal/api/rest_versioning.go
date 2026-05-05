@@ -13,6 +13,7 @@ import (
 
 // ── Store a new workflow version ─────────────────────────────────────────────
 
+// storeVersion stores a new immutable workflow version.
 func (s *RESTServer) storeVersion(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -47,6 +48,7 @@ func (s *RESTServer) storeVersion(w http.ResponseWriter, r *http.Request) {
 
 // ── List versions ────────────────────────────────────────────────────────────
 
+// listVersions returns all versions of a named workflow.
 func (s *RESTServer) listVersions(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	versions := s.versionStore.ListVersions(name)
@@ -55,6 +57,7 @@ func (s *RESTServer) listVersions(w http.ResponseWriter, r *http.Request) {
 
 // ── Get specific version ─────────────────────────────────────────────────────
 
+// getVersion returns a specific version of a named workflow.
 func (s *RESTServer) getVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	version := chi.URLParam(r, "version")
@@ -68,6 +71,7 @@ func (s *RESTServer) getVersion(w http.ResponseWriter, r *http.Request) {
 
 // ── Get latest version ───────────────────────────────────────────────────────
 
+// getLatestVersion returns the latest version of a named workflow.
 func (s *RESTServer) getLatestVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	wf, err := s.versionStore.LatestVersion(name)
@@ -80,6 +84,7 @@ func (s *RESTServer) getLatestVersion(w http.ResponseWriter, r *http.Request) {
 
 // ── Canary config CRUD ───────────────────────────────────────────────────────
 
+// setCanary configures a canary version for gradual traffic shifting.
 func (s *RESTServer) setCanary(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -95,12 +100,14 @@ func (s *RESTServer) setCanary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// removeCanary removes the canary configuration for a workflow.
 func (s *RESTServer) removeCanary(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	s.versionStore.RemoveCanary(name)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// getCanary returns the current canary configuration.
 func (s *RESTServer) getCanary(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	cfg := s.versionStore.GetCanary(name)
@@ -113,6 +120,7 @@ func (s *RESTServer) getCanary(w http.ResponseWriter, r *http.Request) {
 
 // ── Canary policy ────────────────────────────────────────────────────────────
 
+// setCanaryPolicy sets the promotion policy for canary deployments.
 func (s *RESTServer) setCanaryPolicy(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -127,6 +135,7 @@ func (s *RESTServer) setCanaryPolicy(w http.ResponseWriter, r *http.Request) {
 
 // ── Gradual rollout ──────────────────────────────────────────────────────────
 
+// startRollout initiates a progressive rollout of a new version.
 func (s *RESTServer) startRollout(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -153,6 +162,7 @@ func (s *RESTServer) startRollout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, plan)
 }
 
+// advanceRollout advances a rollout to the next stage.
 func (s *RESTServer) advanceRollout(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	plan, err := s.gradualRollout.AdvanceStage(name)
@@ -165,6 +175,7 @@ func (s *RESTServer) advanceRollout(w http.ResponseWriter, r *http.Request) {
 
 // ── Version metrics ──────────────────────────────────────────────────────────
 
+// getVersionMetrics returns performance metrics for a workflow version.
 func (s *RESTServer) getVersionMetrics(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	metrics := s.versionStore.CompareVersions(name)
@@ -173,6 +184,7 @@ func (s *RESTServer) getVersionMetrics(w http.ResponseWriter, r *http.Request) {
 
 // ── Manual rollback ──────────────────────────────────────────────────────────
 
+// rollbackVersion rolls back to a previous workflow version.
 func (s *RESTServer) rollbackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -196,6 +208,7 @@ func (s *RESTServer) rollbackVersion(w http.ResponseWriter, r *http.Request) {
 
 // ── Rollback history ─────────────────────────────────────────────────────────
 
+// getRollbackHistory returns the history of version rollbacks.
 func (s *RESTServer) getRollbackHistory(w http.ResponseWriter, r *http.Request) {
 	history := s.healthMonitor.GetRollbackHistory()
 	writeJSON(w, http.StatusOK, history)
@@ -203,6 +216,7 @@ func (s *RESTServer) getRollbackHistory(w http.ResponseWriter, r *http.Request) 
 
 // ── Route a request via header routing ───────────────────────────────────────
 
+// routeVersion sets custom routing rules for version traffic.
 func (s *RESTServer) routeVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	workflowID, err := s.headerRouter.RouteWithHeaders(name, r.Header)

@@ -21,6 +21,7 @@ import (
 
 // --- 1. Temporal Migration ---
 
+// migrateFromTemporal converts Temporal workflow definitions to Foundry format.
 func (s *RESTServer) migrateFromTemporal(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -45,6 +46,7 @@ func (s *RESTServer) migrateFromTemporal(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, result)
 }
 
+// importFromFormat imports workflow definitions from an external format.
 func (s *RESTServer) importFromFormat(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -67,11 +69,13 @@ func (s *RESTServer) importFromFormat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// listImportFormats returns the list of supported import formats.
 func (s *RESTServer) listImportFormats(w http.ResponseWriter, r *http.Request) {
 	formats := importbridge.SupportedFormats()
 	writeJSON(w, http.StatusOK, map[string]interface{}{"formats": formats})
 }
 
+// getCloudUsage returns current cloud resource usage metrics.
 func (s *RESTServer) getCloudUsage(w http.ResponseWriter, r *http.Request) {
 	tenantID := r.URL.Query().Get("tenant_id")
 	if tenantID == "" {
@@ -86,6 +90,7 @@ func (s *RESTServer) getCloudUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, usage)
 }
 
+// getCloudPlans returns available cloud subscription plans.
 func (s *RESTServer) getCloudPlans(w http.ResponseWriter, r *http.Request) {
 	plans := []cloud.Plan{cloud.PlanFree, cloud.PlanStarter, cloud.PlanPro, cloud.PlanEnterprise}
 	result := make([]map[string]interface{}, 0, len(plans))
@@ -100,6 +105,7 @@ func (s *RESTServer) getCloudPlans(w http.ResponseWriter, r *http.Request) {
 
 // --- 3. Visual Debugger ---
 
+// getExecutionDAG returns the directed acyclic graph for an execution.
 func (s *RESTServer) getExecutionDAG(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	layout, err := s.visualDebugger.BuildDAGLayout(r.Context(), id)
@@ -111,6 +117,7 @@ func (s *RESTServer) getExecutionDAG(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, layout)
 }
 
+// inspectStep returns detailed inspection data for a specific step in an execution.
 func (s *RESTServer) inspectStep(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	stepID := chi.URLParam(r, "stepId")
@@ -126,6 +133,7 @@ func (s *RESTServer) inspectStep(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
+// createCheckpoint creates a checkpoint snapshot of the current execution state.
 func (s *RESTServer) createCheckpoint(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -147,6 +155,7 @@ func (s *RESTServer) createCheckpoint(w http.ResponseWriter, r *http.Request) {
 
 // --- 4. Eval Benchmarks ---
 
+// runBenchmark starts an evaluation benchmark run.
 func (s *RESTServer) runBenchmark(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var config eval.BenchmarkConfig
@@ -164,6 +173,7 @@ func (s *RESTServer) runBenchmark(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// listDatasets returns available evaluation datasets.
 func (s *RESTServer) listDatasets(w http.ResponseWriter, r *http.Request) {
 	store := eval.NewInMemoryDatasetStore()
 	datasets, err := store.List()
@@ -174,6 +184,7 @@ func (s *RESTServer) listDatasets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, datasets)
 }
 
+// getEvalHistory returns evaluation history for a specific workflow.
 func (s *RESTServer) getEvalHistory(w http.ResponseWriter, r *http.Request) {
 	workflowID := chi.URLParam(r, "workflowId")
 	if workflowID == "" {
@@ -191,6 +202,7 @@ func (s *RESTServer) getEvalHistory(w http.ResponseWriter, r *http.Request) {
 
 // --- 5. Composition ---
 
+// resolveTemplate resolves a parameterized workflow template with provided values.
 func (s *RESTServer) resolveTemplate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -216,6 +228,7 @@ func (s *RESTServer) resolveTemplate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, instance)
 }
 
+// listStepLibrary returns the built-in step template library.
 func (s *RESTServer) listStepLibrary(w http.ResponseWriter, r *http.Request) {
 	entries := s.compositionLib.List(nil)
 	writeJSON(w, http.StatusOK, entries)
@@ -223,6 +236,7 @@ func (s *RESTServer) listStepLibrary(w http.ResponseWriter, r *http.Request) {
 
 // --- 6. Multi-Modal ---
 
+// detectModality detects the modality of input data (text, image, audio, video).
 func (s *RESTServer) detectModality(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -239,6 +253,7 @@ func (s *RESTServer) detectModality(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// listMultimodalProviders returns available multimodal inference providers.
 func (s *RESTServer) listMultimodalProviders(w http.ResponseWriter, r *http.Request) {
 	registry := multimodal.NewMediaRegistry(s.logger)
 	providers := registry.Providers()
@@ -249,6 +264,7 @@ func (s *RESTServer) listMultimodalProviders(w http.ResponseWriter, r *http.Requ
 
 // --- 7. Prompt IDE ---
 
+// previewPrompt renders a prompt template with sample variables.
 func (s *RESTServer) previewPrompt(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -277,6 +293,7 @@ func (s *RESTServer) previewPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// lintPrompt validates a prompt template for common issues.
 func (s *RESTServer) lintPrompt(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -294,6 +311,7 @@ func (s *RESTServer) lintPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// listPromptTemplates returns all registered prompt templates.
 func (s *RESTServer) listPromptTemplates(w http.ResponseWriter, r *http.Request) {
 	registry := s.promptIDE.GetRegistry()
 	names := registry.ListTemplates()
@@ -305,11 +323,13 @@ func (s *RESTServer) listPromptTemplates(w http.ResponseWriter, r *http.Request)
 
 // --- 8. Adaptive Optimizer ---
 
+// getOptimizerSavings returns cumulative cost savings from optimizer recommendations.
 func (s *RESTServer) getOptimizerSavings(w http.ResponseWriter, r *http.Request) {
 	report := s.adaptiveOptimizer.GenerateReport()
 	writeJSON(w, http.StatusOK, report)
 }
 
+// routeOptimizer routes an inference request through the cost-aware optimizer.
 func (s *RESTServer) routeOptimizer(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -335,11 +355,13 @@ func (s *RESTServer) routeOptimizer(w http.ResponseWriter, r *http.Request) {
 
 // --- 9. GitOps ---
 
+// listGitOpsRepos returns all configured GitOps repositories.
 func (s *RESTServer) listGitOpsRepos(w http.ResponseWriter, r *http.Request) {
 	repos := s.gitopsController.ListRepos(r.Context())
 	writeJSON(w, http.StatusOK, repos)
 }
 
+// addGitOpsRepo registers a new GitOps repository for workflow auto-deployment.
 func (s *RESTServer) addGitOpsRepo(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -377,6 +399,7 @@ func (s *RESTServer) addGitOpsRepo(w http.ResponseWriter, r *http.Request) {
 
 // --- 10. Event Mesh ---
 
+// createTopic creates a new event topic for pub/sub messaging.
 func (s *RESTServer) createTopic(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -398,11 +421,13 @@ func (s *RESTServer) createTopic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"name": req.Name, "status": "created"})
 }
 
+// listTopics returns all registered event topics.
 func (s *RESTServer) listTopics(w http.ResponseWriter, r *http.Request) {
 	topics := s.eventMesh.ListTopics()
 	writeJSON(w, http.StatusOK, map[string]interface{}{"topics": topics})
 }
 
+// publishToTopic publishes an event payload to a named topic.
 func (s *RESTServer) publishToTopic(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	if name == "" {
@@ -427,6 +452,7 @@ func (s *RESTServer) publishToTopic(w http.ResponseWriter, r *http.Request) {
 
 // --- Inbound Webhooks ---
 
+// handleInboundWebhook processes an incoming webhook request.
 func (s *RESTServer) handleInboundWebhook(w http.ResponseWriter, r *http.Request) {
 	path := chi.URLParam(r, "*")
 	if path == "" {
@@ -456,6 +482,7 @@ func (s *RESTServer) handleInboundWebhook(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, result)
 }
 
+// createInboundEndpoint registers a new inbound webhook endpoint.
 func (s *RESTServer) createInboundEndpoint(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -481,6 +508,7 @@ func (s *RESTServer) createInboundEndpoint(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, ep)
 }
 
+// listInboundEndpoints returns all registered inbound webhook endpoints.
 func (s *RESTServer) listInboundEndpoints(w http.ResponseWriter, r *http.Request) {
 	endpoints := s.webhookInbound.ListEndpoints()
 	writeJSON(w, http.StatusOK, map[string]interface{}{"endpoints": endpoints})

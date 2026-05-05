@@ -13,6 +13,7 @@ import (
 
 // --- Marketplace REST API handlers ---
 
+// publishTemplate publishes a workflow template to the marketplace.
 func (s *RESTServer) publishTemplate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -59,6 +60,7 @@ func (s *RESTServer) publishTemplate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, tmpl)
 }
 
+// searchMarketplace searches marketplace templates by query and filters.
 func (s *RESTServer) searchMarketplace(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, offset := parsePagination(r)
@@ -87,6 +89,7 @@ func (s *RESTServer) searchMarketplace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, templates)
 }
 
+// getMarketplaceTemplate returns a marketplace template by ID.
 func (s *RESTServer) getMarketplaceTemplate(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -102,6 +105,7 @@ func (s *RESTServer) getMarketplaceTemplate(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, tmpl)
 }
 
+// installMarketplaceTemplate installs a marketplace template locally.
 func (s *RESTServer) installMarketplaceTemplate(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -130,6 +134,7 @@ func (s *RESTServer) installMarketplaceTemplate(w http.ResponseWriter, r *http.R
 	})
 }
 
+// deleteMarketplaceTemplate removes a template from the marketplace.
 func (s *RESTServer) deleteMarketplaceTemplate(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -149,6 +154,7 @@ func (s *RESTServer) deleteMarketplaceTemplate(w http.ResponseWriter, r *http.Re
 	})
 }
 
+// addTemplateReview adds a review to a marketplace template.
 func (s *RESTServer) addTemplateReview(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -179,6 +185,7 @@ func (s *RESTServer) addTemplateReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, review)
 }
 
+// getTemplateReviews returns reviews for a marketplace template.
 func (s *RESTServer) getTemplateReviews(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -190,6 +197,7 @@ func (s *RESTServer) getTemplateReviews(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, reviews)
 }
 
+// forkMarketplaceTemplate creates a personal copy of a marketplace template.
 func (s *RESTServer) forkMarketplaceTemplate(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -219,6 +227,7 @@ func (s *RESTServer) forkMarketplaceTemplate(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusCreated, forked)
 }
 
+// getTemplateStats returns download and usage statistics for a template.
 func (s *RESTServer) getTemplateStats(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -234,6 +243,7 @@ func (s *RESTServer) getTemplateStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+// getMarketplaceTrending returns currently trending marketplace templates.
 func (s *RESTServer) getMarketplaceTrending(w http.ResponseWriter, r *http.Request) {
 	limit, _ := parsePagination(r)
 	templates, err := s.communityHub.Trending(r.Context(), limit)
@@ -245,6 +255,7 @@ func (s *RESTServer) getMarketplaceTrending(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, templates)
 }
 
+// listMarketplaceCategories returns available marketplace categories.
 func (s *RESTServer) listMarketplaceCategories(w http.ResponseWriter, r *http.Request) {
 	categories := []map[string]string{
 		{"id": marketplace.CategoryAI, "name": "AI"},
@@ -259,6 +270,7 @@ func (s *RESTServer) listMarketplaceCategories(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, categories)
 }
 
+// listMarketplaceBuiltin returns built-in marketplace templates.
 func (s *RESTServer) listMarketplaceBuiltin(w http.ResponseWriter, r *http.Request) {
 	builtins := marketplace.BuiltinTemplates()
 	writeJSON(w, http.StatusOK, builtins)

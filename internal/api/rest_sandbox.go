@@ -10,6 +10,7 @@ import (
 	"github.com/foundry-ai/foundry/internal/playground"
 )
 
+// sandboxCreate creates an isolated sandbox environment for workflow testing.
 func (s *RESTServer) sandboxCreate(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -36,6 +37,7 @@ func (s *RESTServer) sandboxCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, sb)
 }
 
+// sandboxGet returns a sandbox environment by ID.
 func (s *RESTServer) sandboxGet(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -50,6 +52,7 @@ func (s *RESTServer) sandboxGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sb)
 }
 
+// sandboxRun runs a workflow within a sandbox environment.
 func (s *RESTServer) sandboxRun(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -64,6 +67,7 @@ func (s *RESTServer) sandboxRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// sandboxGetByToken returns a shared sandbox by its share token.
 func (s *RESTServer) sandboxGetByToken(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -78,6 +82,7 @@ func (s *RESTServer) sandboxGetByToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sb)
 }
 
+// sandboxShareURL returns the shareable URL for a sandbox.
 func (s *RESTServer) sandboxShareURL(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -92,6 +97,7 @@ func (s *RESTServer) sandboxShareURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"share_url": url})
 }
 
+// sandboxListRecent returns recently created sandboxes.
 func (s *RESTServer) sandboxListRecent(w http.ResponseWriter, r *http.Request) {
 	if s.sandboxService == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "sandbox service not initialized")
@@ -107,6 +113,7 @@ func (s *RESTServer) sandboxListRecent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sandboxes)
 }
 
+// sandboxExamples returns example sandbox configurations.
 func (s *RESTServer) sandboxExamples(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, playground.BuiltinExamples())
 }

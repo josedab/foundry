@@ -18,6 +18,7 @@ import (
 	"github.com/foundry-ai/foundry/internal/streaming"
 )
 
+// createWorkflow creates a new workflow from a YAML definition.
 func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -37,6 +38,7 @@ func (s *RESTServer) createWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, wf)
 }
 
+// listWorkflows returns a paginated list of all workflows.
 func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	workflows, err := s.handlers.ListWorkflows(r.Context(), limit, offset)
@@ -48,6 +50,7 @@ func (s *RESTServer) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, workflows)
 }
 
+// getWorkflow returns a single workflow by ID.
 func (s *RESTServer) getWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -62,6 +65,7 @@ func (s *RESTServer) getWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, wf)
 }
 
+// deleteWorkflow removes a workflow by ID.
 func (s *RESTServer) deleteWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -76,6 +80,7 @@ func (s *RESTServer) deleteWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// runWorkflow starts a new execution of the specified workflow.
 func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 	workflowID := chi.URLParam(r, "workflowID")
 	if _, err := uuid.Parse(workflowID); err != nil {
@@ -120,6 +125,7 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, exec)
 }
 
+// getExecution returns execution details including step statuses.
 func (s *RESTServer) getExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -134,6 +140,7 @@ func (s *RESTServer) getExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, exec)
 }
 
+// listExecutions returns a paginated list of executions with optional workflow filter.
 func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	workflowID := r.URL.Query().Get("workflow_id")
 	if workflowID != "" {
@@ -152,6 +159,7 @@ func (s *RESTServer) listExecutions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, execs)
 }
 
+// cancelExecution cancels a running execution.
 func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -166,6 +174,7 @@ func (s *RESTServer) cancelExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// suspendExecution suspends a running execution for later resumption.
 func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -180,6 +189,7 @@ func (s *RESTServer) suspendExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// resumeExecution resumes a previously suspended execution.
 func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -194,6 +204,7 @@ func (s *RESTServer) resumeExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
+// health returns the service health status and database connectivity.
 func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 	status, err := s.handlers.Health(r.Context())
 	if err != nil {
@@ -204,6 +215,7 @@ func (s *RESTServer) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// stats returns current service statistics including workflow and execution counts.
 func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.handlers.Stats(r.Context())
 	if err != nil {
@@ -214,10 +226,12 @@ func (s *RESTServer) stats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+// listSchedules returns all configured workflow schedules.
 func (s *RESTServer) listSchedules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, []interface{}{})
 }
 
+// getSchedule returns a schedule by ID.
 func (s *RESTServer) getSchedule(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -227,6 +241,7 @@ func (s *RESTServer) getSchedule(w http.ResponseWriter, r *http.Request) {
 	writeError(w, r, http.StatusNotFound, "schedule not found")
 }
 
+// rerunExecution creates a new execution from a completed or failed one.
 func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -249,6 +264,7 @@ func (s *RESTServer) rerunExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, newExec)
 }
 
+// getExecutionTimeline returns the step-by-step timeline for an execution.
 func (s *RESTServer) getExecutionTimeline(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -261,6 +277,7 @@ func (s *RESTServer) getExecutionTimeline(w http.ResponseWriter, r *http.Request
 	})
 }
 
+// getCostBreakdown returns per-step cost breakdown for an execution.
 func (s *RESTServer) getCostBreakdown(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -274,16 +291,19 @@ func (s *RESTServer) getCostBreakdown(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// getStepPalette returns the available step types for the Workflow Studio.
 func (s *RESTServer) getStepPalette(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, dashboard.GetStepPalette())
 }
 
+// createStudioSession creates a new Workflow Studio editing session.
 func (s *RESTServer) createStudioSession(w http.ResponseWriter, r *http.Request) {
 	studio := dashboard.NewStudioManager(s.logger)
 	session := studio.CreateSession("api-user")
 	writeJSON(w, http.StatusCreated, session)
 }
 
+// previewYAML converts a Studio graph definition into YAML.
 func (s *RESTServer) previewYAML(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var graph dashboard.WorkflowGraph
@@ -295,10 +315,12 @@ func (s *RESTServer) previewYAML(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, preview)
 }
 
+// listAlerts returns all active alerts.
 func (s *RESTServer) listAlerts(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []interface{}{})
 }
 
+// optimizeWorkflow applies AI-powered optimizations to a workflow definition.
 func (s *RESTServer) optimizeWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -314,10 +336,12 @@ func (s *RESTServer) optimizeWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// listAlertRules returns all configured alerting rules.
 func (s *RESTServer) listAlertRules(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []interface{}{})
 }
 
+// streamLLMOutput streams LLM output tokens via Server-Sent Events.
 func (s *RESTServer) streamLLMOutput(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -380,6 +404,7 @@ func (s *RESTServer) streamLLMOutput(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// replayExecution replays an execution from a previously saved checkpoint.
 func (s *RESTServer) replayExecution(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {

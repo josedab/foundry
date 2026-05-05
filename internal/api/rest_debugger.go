@@ -13,6 +13,7 @@ import (
 
 // --- Debugger: Breakpoints ---
 
+// debuggerSetBreakpoint sets a breakpoint on a step within an execution.
 func (s *RESTServer) debuggerSetBreakpoint(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -32,6 +33,7 @@ func (s *RESTServer) debuggerSetBreakpoint(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, bp)
 }
 
+// debuggerRemoveBreakpoint removes a breakpoint from a step.
 func (s *RESTServer) debuggerRemoveBreakpoint(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	stepID := chi.URLParam(r, "stepId")
@@ -43,6 +45,7 @@ func (s *RESTServer) debuggerRemoveBreakpoint(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]string{"status": "removed"})
 }
 
+// debuggerListBreakpoints returns all breakpoints set for an execution.
 func (s *RESTServer) debuggerListBreakpoints(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -58,6 +61,7 @@ func (s *RESTServer) debuggerListBreakpoints(w http.ResponseWriter, r *http.Requ
 
 // --- Debugger: DAG & Timeline ---
 
+// debuggerGetDAG returns the DAG visualization for the debugger.
 func (s *RESTServer) debuggerGetDAG(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -73,6 +77,7 @@ func (s *RESTServer) debuggerGetDAG(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, layout)
 }
 
+// debuggerGetTimeline returns the debugger timeline view for an execution.
 func (s *RESTServer) debuggerGetTimeline(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -90,6 +95,7 @@ func (s *RESTServer) debuggerGetTimeline(w http.ResponseWriter, r *http.Request)
 
 // --- Debugger: Step Inspection ---
 
+// debuggerInspectStep returns detailed step state for debugger inspection.
 func (s *RESTServer) debuggerInspectStep(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	stepID := chi.URLParam(r, "stepId")
@@ -107,6 +113,7 @@ func (s *RESTServer) debuggerInspectStep(w http.ResponseWriter, r *http.Request)
 
 // --- Debugger: Time-Travel ---
 
+// debuggerGetScrubber returns scrubber data for time-travel debugging.
 func (s *RESTServer) debuggerGetScrubber(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -117,6 +124,7 @@ func (s *RESTServer) debuggerGetScrubber(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, scrubber)
 }
 
+// debuggerGetStates returns execution state snapshots at each step.
 func (s *RESTServer) debuggerGetStates(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -130,6 +138,7 @@ func (s *RESTServer) debuggerGetStates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, states)
 }
 
+// debuggerGetDiff returns state diffs between execution steps.
 func (s *RESTServer) debuggerGetDiff(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -162,6 +171,7 @@ func (s *RESTServer) debuggerGetDiff(w http.ResponseWriter, r *http.Request) {
 
 // --- Debugger: Checkpoints ---
 
+// debuggerCreateCheckpoint creates a debugger checkpoint for later replay.
 func (s *RESTServer) debuggerCreateCheckpoint(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -185,6 +195,7 @@ func (s *RESTServer) debuggerCreateCheckpoint(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusCreated, cp)
 }
 
+// debuggerListCheckpoints returns all debugger checkpoints for an execution.
 func (s *RESTServer) debuggerListCheckpoints(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {
@@ -198,6 +209,7 @@ func (s *RESTServer) debuggerListCheckpoints(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, cps)
 }
 
+// debuggerReplayCheckpoint replays execution from a debugger checkpoint.
 func (s *RESTServer) debuggerReplayCheckpoint(w http.ResponseWriter, r *http.Request) {
 	checkpointID := chi.URLParam(r, "checkpointId")
 	if checkpointID == "" {
@@ -214,6 +226,7 @@ func (s *RESTServer) debuggerReplayCheckpoint(w http.ResponseWriter, r *http.Req
 
 // --- Debugger: Collaborative Sessions ---
 
+// debuggerCreateSession creates a collaborative debugger session.
 func (s *RESTServer) debuggerCreateSession(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -241,6 +254,7 @@ func (s *RESTServer) debuggerCreateSession(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, session)
 }
 
+// debuggerJoinSession joins an existing debugger session.
 func (s *RESTServer) debuggerJoinSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionId")
 	if sessionID == "" {
@@ -272,6 +286,7 @@ func (s *RESTServer) debuggerJoinSession(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, session)
 }
 
+// debuggerGetSession returns details of a debugger session.
 func (s *RESTServer) debuggerGetSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionId")
 	if sessionID == "" {
@@ -286,6 +301,7 @@ func (s *RESTServer) debuggerGetSession(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, session)
 }
 
+// debuggerAnnotate adds an annotation to a debugger session.
 func (s *RESTServer) debuggerAnnotate(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionId")
 	if sessionID == "" {
@@ -317,6 +333,7 @@ func (s *RESTServer) debuggerAnnotate(w http.ResponseWriter, r *http.Request) {
 
 // --- Debugger: Cost Breakdown ---
 
+// debuggerGetCostBreakdown returns per-step cost breakdown from the debugger.
 func (s *RESTServer) debuggerGetCostBreakdown(w http.ResponseWriter, r *http.Request) {
 	executionID := chi.URLParam(r, "executionId")
 	if executionID == "" {

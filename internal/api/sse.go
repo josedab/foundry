@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// streamEvents streams real-time execution events via Server-Sent Events.
 func (s *RESTServer) streamEvents(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if _, err := uuid.Parse(id); err != nil {

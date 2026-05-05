@@ -12,6 +12,7 @@ import (
 
 // ── Workspace CRUD ───────────────────────────────────────────────────────────
 
+// playgroundCreateWorkspace creates a new playground workspace.
 func (s *RESTServer) playgroundCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -36,6 +37,7 @@ func (s *RESTServer) playgroundCreateWorkspace(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusCreated, ws)
 }
 
+// playgroundListWorkspaces returns all playground workspaces.
 func (s *RESTServer) playgroundListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	ownerID := r.URL.Query().Get("owner_id")
 	workspaces := s.playgroundService.IDE().ListWorkspaces(ownerID)
@@ -45,6 +47,7 @@ func (s *RESTServer) playgroundListWorkspaces(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, workspaces)
 }
 
+// playgroundGetWorkspace returns a playground workspace by ID.
 func (s *RESTServer) playgroundGetWorkspace(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	ws, err := s.playgroundService.IDE().GetWorkspace(id)
@@ -55,6 +58,7 @@ func (s *RESTServer) playgroundGetWorkspace(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, ws)
 }
 
+// playgroundDeleteWorkspace removes a playground workspace.
 func (s *RESTServer) playgroundDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.playgroundService.IDE().DeleteWorkspace(id); err != nil {
@@ -66,6 +70,7 @@ func (s *RESTServer) playgroundDeleteWorkspace(w http.ResponseWriter, r *http.Re
 
 // ── Session management ───────────────────────────────────────────────────────
 
+// playgroundCreateSession creates a new editing session within a workspace.
 func (s *RESTServer) playgroundCreateSession(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "id")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -90,6 +95,7 @@ func (s *RESTServer) playgroundCreateSession(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusCreated, sess)
 }
 
+// playgroundGetSession returns a playground session by ID.
 func (s *RESTServer) playgroundGetSession(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "wsId")
 	sessID := chi.URLParam(r, "sessId")
@@ -101,6 +107,7 @@ func (s *RESTServer) playgroundGetSession(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, sess)
 }
 
+// playgroundApplyEdit applies an edit operation to a playground session.
 func (s *RESTServer) playgroundApplyEdit(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "wsId")
 	sessID := chi.URLParam(r, "sessId")
@@ -125,6 +132,7 @@ func (s *RESTServer) playgroundApplyEdit(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, entry)
 }
 
+// playgroundUndo undoes the last edit in a playground session.
 func (s *RESTServer) playgroundUndo(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "wsId")
 	sessID := chi.URLParam(r, "sessId")
@@ -136,6 +144,7 @@ func (s *RESTServer) playgroundUndo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entry)
 }
 
+// playgroundRedo redoes the last undone edit in a playground session.
 func (s *RESTServer) playgroundRedo(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "wsId")
 	sessID := chi.URLParam(r, "sessId")
@@ -149,6 +158,7 @@ func (s *RESTServer) playgroundRedo(w http.ResponseWriter, r *http.Request) {
 
 // ── Preview / Live test / Compare ────────────────────────────────────────────
 
+// playgroundPreview renders a preview of the current workflow state.
 func (s *RESTServer) playgroundPreview(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req prompt.PreviewRequest
@@ -169,6 +179,7 @@ func (s *RESTServer) playgroundPreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// playgroundLiveTest runs a live test of the workflow in the playground.
 func (s *RESTServer) playgroundLiveTest(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req prompt.LiveTestRequest
@@ -190,6 +201,7 @@ func (s *RESTServer) playgroundLiveTest(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, result)
 }
 
+// playgroundCompare compares two workflow versions side by side.
 func (s *RESTServer) playgroundCompare(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -215,6 +227,7 @@ func (s *RESTServer) playgroundCompare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, results)
 }
 
+// playgroundLint lints the current workflow definition in the playground.
 func (s *RESTServer) playgroundLint(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -235,6 +248,7 @@ func (s *RESTServer) playgroundLint(w http.ResponseWriter, r *http.Request) {
 
 // ── Collaboration ────────────────────────────────────────────────────────────
 
+// playgroundCollabCreate creates a collaboration session for shared editing.
 func (s *RESTServer) playgroundCollabCreate(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	hub := s.playgroundService.IDE().GetCollaborationHub()
@@ -245,6 +259,7 @@ func (s *RESTServer) playgroundCollabCreate(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, map[string]string{"session_id": sessID})
 }
 
+// playgroundCollabJoin joins an existing collaboration session.
 func (s *RESTServer) playgroundCollabJoin(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -270,6 +285,7 @@ func (s *RESTServer) playgroundCollabJoin(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, collab)
 }
 
+// playgroundCollabMembers returns members of a collaboration session.
 func (s *RESTServer) playgroundCollabMembers(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	hub := s.playgroundService.IDE().GetCollaborationHub()
@@ -281,6 +297,7 @@ func (s *RESTServer) playgroundCollabMembers(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, members)
 }
 
+// playgroundCollabAddComment adds a comment to a collaboration session.
 func (s *RESTServer) playgroundCollabAddComment(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -307,6 +324,7 @@ func (s *RESTServer) playgroundCollabAddComment(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, comment)
 }
 
+// playgroundCollabListComments returns comments in a collaboration session.
 func (s *RESTServer) playgroundCollabListComments(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	hub := s.playgroundService.IDE().GetCollaborationHub()
@@ -318,6 +336,7 @@ func (s *RESTServer) playgroundCollabListComments(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, comments)
 }
 
+// playgroundCollabResolveComment resolves a comment in a collaboration session.
 func (s *RESTServer) playgroundCollabResolveComment(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	commentID := chi.URLParam(r, "commentId")
@@ -331,6 +350,7 @@ func (s *RESTServer) playgroundCollabResolveComment(w http.ResponseWriter, r *ht
 
 // ── Templates & Experiments ──────────────────────────────────────────────────
 
+// playgroundRegisterTemplate registers a reusable playground template.
 func (s *RESTServer) playgroundRegisterTemplate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -356,11 +376,13 @@ func (s *RESTServer) playgroundRegisterTemplate(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, tmpl)
 }
 
+// playgroundListTemplates returns all registered playground templates.
 func (s *RESTServer) playgroundListTemplates(w http.ResponseWriter, r *http.Request) {
 	names := s.playgroundService.IDE().GetRegistry().ListTemplates()
 	writeJSON(w, http.StatusOK, names)
 }
 
+// playgroundCreateExperiment creates a new playground experiment for A/B comparison.
 func (s *RESTServer) playgroundCreateExperiment(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	var req struct {
@@ -385,6 +407,7 @@ func (s *RESTServer) playgroundCreateExperiment(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, exp)
 }
 
+// playgroundGetExperiment returns a playground experiment by ID.
 func (s *RESTServer) playgroundGetExperiment(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	exp, err := s.playgroundService.IDE().GetRegistry().GetExperiment(id)
