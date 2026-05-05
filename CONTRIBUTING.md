@@ -65,6 +65,20 @@ make run
 3. Keep PRs focused — one feature or fix per PR.
 4. Write a clear PR description explaining *what* and *why*.
 
+### CI Jobs
+
+The following CI jobs run on every pull request:
+
+| Job | Status | Description |
+|-----|--------|-------------|
+| **build** | Required | Compiles the Go binary to verify no build errors |
+| **test** | Required | Runs the full test suite with `-race` detection |
+| **lint** | Required | Runs `golangci-lint` to enforce code quality |
+| vulncheck | Advisory | Scans dependencies for known vulnerabilities |
+| security | Advisory | Static analysis for security issues |
+
+**Required** jobs must pass before a PR can be merged. **Advisory** jobs provide useful feedback but do not block merging.
+
 ## Code Style
 
 - Follow standard Go conventions (`gofmt`, `goimports`).
