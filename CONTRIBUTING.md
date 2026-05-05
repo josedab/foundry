@@ -180,6 +180,8 @@ export CGO_ENABLED=1
 
 On macOS, install Xcode Command Line Tools (`xcode-select --install`). On Linux, install `gcc` (`apt-get install build-essential` or equivalent).
 
+> **Note on CGO in different build environments:** Local development requires `CGO_ENABLED=1` because the project uses `mattn/go-sqlite3` (a CGO-based SQLite driver). However, release builds (`.goreleaser.yml`) and Docker builds (`Dockerfile`) set `CGO_ENABLED=0` and use `modernc.org/sqlite`, a pure-Go SQLite implementation that produces fully static binaries without a C compiler. This means `make build` locally needs CGO, but `make release` and `docker build` do not.
+
 ### Port 8080 already in use
 
 If `make run` or `make dev` fails with `bind: address already in use`:

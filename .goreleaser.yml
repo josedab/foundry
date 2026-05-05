@@ -7,6 +7,9 @@ builds:
     main: ./cmd/foundry
     binary: foundry
     env:
+      # CGO_ENABLED=0 for release builds: uses modernc.org/sqlite (pure Go).
+      # Local dev uses CGO_ENABLED=1 with mattn/go-sqlite3 (requires C compiler).
+      # See CONTRIBUTING.md "CGO not enabled" section for details.
       - CGO_ENABLED=0
     goos:
       - linux
