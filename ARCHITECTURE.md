@@ -65,12 +65,14 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
 | **cli** | `internal/cli/` | Command-line interface with subcommand registration |
 | **cloud** | `internal/cloud/` | Control plane for Foundry Cloud SaaS with multi-tenant gateway and billing |
 | **compliance** | `internal/compliance/` | PII detection, data classification, and regulatory audit trails |
+| **config** | `internal/config/` | Application configuration from environment variables with defaults and validation |
 | **composition** | `internal/composition/` | Reusable, parameterized workflow templates with version constraints |
 | **configutil** | `internal/configutil/` | Type-safe helpers for extracting values from config maps |
 | **distributed** | `internal/distributed/` | Distributed execution support |
 | **edge** | `internal/edge/` | Lightweight execution runtime for edge devices and IoT gateways |
 | **ensemble** | `internal/ensemble/` | Ensemble model orchestration |
 | **eval** | `internal/eval/` | Evaluation framework for LLM output quality (BLEU, ROUGE, semantic similarity) |
+| **federation** | `internal/federation/` | Multi-region and multi-cloud workflow execution with data-residency-aware placement |
 | **gitops** | `internal/gitops/` | GitOps deployment engine that watches repos and auto-deploys workflows |
 | **grpcapi** | `internal/grpcapi/` | gRPC server mirroring REST API with streaming support |
 | **handlers** | `internal/handlers/` | Built-in step handlers for HTTP, data transform, notifications, storage |
@@ -78,10 +80,12 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
 | **identity** | `internal/identity/` | Enterprise identity and access control (SSO, RBAC, API key rotation) |
 | **importbridge** | `internal/importbridge/` | Converts workflow definitions from external tools to Foundry format |
 | **k8s** | `internal/k8s/` | Kubernetes operator types and controller logic for CRD-based deployments |
+| **marketplace** | `internal/marketplace/` | Workflow template hub for community-contributed templates with search and categories |
 | **migrate** | `internal/migrate/` | Converters from other workflow systems (Temporal, Airflow) to Foundry YAML |
 | **multimodal** | `internal/multimodal/` | Image, audio, and video support for inference steps |
 | **nlworkflow** | `internal/nlworkflow/` | Natural language interface for building workflows from plain English |
 | **optimizer** | `internal/optimizer/` | AI-powered execution history analysis for workflow optimizations |
+| **playground** | `internal/playground/` | Browser-based sandbox for writing, running, and sharing workflows |
 | **plugin** | `internal/plugin/` | WASM-based plugin architecture for third-party integrations |
 | **prompt** | `internal/prompt/` | Prompt engineering workspace with linting and collaboration |
 | **ratelimit** | `internal/ratelimit/` | Per-provider rate limiting and circuit breaking for LLM quotas |
