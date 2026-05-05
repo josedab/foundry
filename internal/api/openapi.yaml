@@ -796,6 +796,1598 @@ paths:
         "200":
           description: Webhook processed
 
+  # --- Triggers ---
+
+  /api/v1/triggers:
+    post:
+      summary: Create a trigger
+      operationId: createTrigger
+      tags: [Triggers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Trigger created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    get:
+      summary: List triggers
+      operationId: listTriggers
+      tags: [Triggers]
+      responses:
+        "200":
+          description: List of triggers
+
+  /api/v1/triggers/{id}:
+    delete:
+      summary: Remove a trigger
+      operationId: removeTrigger
+      tags: [Triggers]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Trigger removed
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/triggers/{id}/test:
+    post:
+      summary: Test a trigger
+      operationId: testTrigger
+      tags: [Triggers]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Trigger test result
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/triggers/{id}/events:
+    get:
+      summary: Get events for a trigger
+      operationId: getTriggerEvents
+      tags: [Triggers]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Trigger events
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/triggers/dlq:
+    get:
+      summary: Get dead-letter queue entries
+      operationId: getDLQEntries
+      tags: [Triggers]
+      responses:
+        "200":
+          description: DLQ entries
+
+  /api/v1/triggers/dlq/{eventId}/retry:
+    post:
+      summary: Retry a dead-letter queue entry
+      operationId: retryDLQEntry
+      tags: [Triggers]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: DLQ entry retried
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/triggers/stats:
+    get:
+      summary: Get trigger statistics
+      operationId: getTriggerStats
+      tags: [Triggers]
+      responses:
+        "200":
+          description: Trigger statistics
+
+  # --- Versioning ---
+
+  /api/v1/versions:
+    post:
+      summary: Store a new workflow version
+      operationId: storeVersion
+      tags: [Versioning]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Version stored
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/versions/{name}:
+    get:
+      summary: List versions for a workflow
+      operationId: listVersions
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: List of versions
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/latest:
+    get:
+      summary: Get the latest version of a workflow
+      operationId: getLatestVersion
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Latest version
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/{version}:
+    get:
+      summary: Get a specific workflow version
+      operationId: getVersion
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Version details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/canary:
+    post:
+      summary: Set canary version
+      operationId: setCanary
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Canary set
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Remove canary version
+      operationId: removeCanary
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Canary removed
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: Get canary configuration
+      operationId: getCanary
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Canary configuration
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/canary/policy:
+    post:
+      summary: Set canary promotion policy
+      operationId: setCanaryPolicy
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Policy set
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/rollout:
+    post:
+      summary: Start a version rollout
+      operationId: startRollout
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Rollout started
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/rollout/advance:
+    post:
+      summary: Advance a rollout to the next stage
+      operationId: advanceRollout
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rollout advanced
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/rollback:
+    post:
+      summary: Rollback to a previous version
+      operationId: rollbackVersion
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Version rolled back
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/route:
+    post:
+      summary: Set version routing rules
+      operationId: routeVersion
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Routing rules set
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/{name}/metrics:
+    get:
+      summary: Get version metrics
+      operationId: getVersionMetrics
+      tags: [Versioning]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Version metrics
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/versions/rollback-history:
+    get:
+      summary: Get rollback history
+      operationId: getRollbackHistory
+      tags: [Versioning]
+      responses:
+        "200":
+          description: Rollback history
+
+  # --- Debugger ---
+
+  /api/v1/debugger/{executionId}/breakpoints:
+    post:
+      summary: Set a breakpoint
+      operationId: debuggerSetBreakpoint
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Breakpoint set
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: List breakpoints for an execution
+      operationId: debuggerListBreakpoints
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: List of breakpoints
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/breakpoints/{stepId}:
+    delete:
+      summary: Remove a breakpoint
+      operationId: debuggerRemoveBreakpoint
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: stepId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Breakpoint removed
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/checkpoints:
+    post:
+      summary: Create a debugger checkpoint
+      operationId: debuggerCreateCheckpoint
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Checkpoint created
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: List debugger checkpoints
+      operationId: debuggerListCheckpoints
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: List of checkpoints
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/checkpoints/{checkpointId}/replay:
+    post:
+      summary: Replay from a debugger checkpoint
+      operationId: debuggerReplayCheckpoint
+      tags: [Debugger]
+      parameters:
+        - name: checkpointId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Replay started
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/sessions:
+    post:
+      summary: Create a debugger session
+      operationId: debuggerCreateSession
+      tags: [Debugger]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Debugger session created
+
+  /api/v1/debugger/sessions/{sessionId}:
+    get:
+      summary: Get a debugger session
+      operationId: debuggerGetSession
+      tags: [Debugger]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Session details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/sessions/{sessionId}/join:
+    post:
+      summary: Join a debugger session
+      operationId: debuggerJoinSession
+      tags: [Debugger]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Joined session
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/sessions/{sessionId}/annotate:
+    post:
+      summary: Add an annotation to a debugger session
+      operationId: debuggerAnnotate
+      tags: [Debugger]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Annotation added
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/dag:
+    get:
+      summary: Get debugger DAG view
+      operationId: debuggerGetDAG
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: DAG structure
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/timeline:
+    get:
+      summary: Get debugger timeline
+      operationId: debuggerGetTimeline
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Execution timeline
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/inspect/{stepId}:
+    get:
+      summary: Inspect a step in the debugger
+      operationId: debuggerInspectStep
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: stepId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Step inspection details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/scrubber:
+    get:
+      summary: Get debugger scrubber data
+      operationId: debuggerGetScrubber
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Scrubber data for time-travel debugging
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/states:
+    get:
+      summary: Get execution state snapshots
+      operationId: debuggerGetStates
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: State snapshots
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/diff:
+    get:
+      summary: Get state diff between steps
+      operationId: debuggerGetDiff
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: State diff
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/debugger/{executionId}/cost-breakdown:
+    get:
+      summary: Get debugger cost breakdown
+      operationId: debuggerGetCostBreakdown
+      tags: [Debugger]
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Cost breakdown
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # --- Playground ---
+
+  /api/v1/playground/workspaces:
+    post:
+      summary: Create a playground workspace
+      operationId: playgroundCreateWorkspace
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Workspace created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    get:
+      summary: List playground workspaces
+      operationId: playgroundListWorkspaces
+      tags: [Playground]
+      responses:
+        "200":
+          description: List of workspaces
+
+  /api/v1/playground/workspaces/{id}:
+    delete:
+      summary: Delete a playground workspace
+      operationId: playgroundDeleteWorkspace
+      tags: [Playground]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Workspace deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: Get a playground workspace
+      operationId: playgroundGetWorkspace
+      tags: [Playground]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Workspace details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/workspaces/{id}/sessions:
+    post:
+      summary: Create a playground session
+      operationId: playgroundCreateSession
+      tags: [Playground]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Session created
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/workspaces/{wsId}/sessions/{sessId}:
+    get:
+      summary: Get a playground session
+      operationId: playgroundGetSession
+      tags: [Playground]
+      parameters:
+        - name: wsId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Session details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/workspaces/{wsId}/sessions/{sessId}/edit:
+    post:
+      summary: Apply an edit in a playground session
+      operationId: playgroundApplyEdit
+      tags: [Playground]
+      parameters:
+        - name: wsId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Edit applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/workspaces/{wsId}/sessions/{sessId}/undo:
+    post:
+      summary: Undo last edit in a playground session
+      operationId: playgroundUndo
+      tags: [Playground]
+      parameters:
+        - name: wsId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Undo applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/workspaces/{wsId}/sessions/{sessId}/redo:
+    post:
+      summary: Redo last undo in a playground session
+      operationId: playgroundRedo
+      tags: [Playground]
+      parameters:
+        - name: wsId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Redo applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/preview:
+    post:
+      summary: Preview a workflow in the playground
+      operationId: playgroundPreview
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Preview result
+
+  /api/v1/playground/live-test:
+    post:
+      summary: Run a live test in the playground
+      operationId: playgroundLiveTest
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Live test result
+
+  /api/v1/playground/compare:
+    post:
+      summary: Compare workflow versions in the playground
+      operationId: playgroundCompare
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Comparison result
+
+  /api/v1/playground/lint:
+    post:
+      summary: Lint a workflow in the playground
+      operationId: playgroundLint
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Lint results
+
+  /api/v1/playground/sessions/{sessId}/collab:
+    post:
+      summary: Create a collaboration session
+      operationId: playgroundCollabCreate
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Collaboration session created
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/sessions/{sessId}/collab/join:
+    post:
+      summary: Join a collaboration session
+      operationId: playgroundCollabJoin
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Joined session
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/sessions/{sessId}/collab/members:
+    get:
+      summary: List collaboration session members
+      operationId: playgroundCollabMembers
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: List of members
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/sessions/{sessId}/collab/comment:
+    post:
+      summary: Add a comment to a collaboration session
+      operationId: playgroundCollabAddComment
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Comment added
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/sessions/{sessId}/collab/comments:
+    get:
+      summary: List collaboration comments
+      operationId: playgroundCollabListComments
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: List of comments
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/sessions/{sessId}/collab/comments/{commentId}/resolve:
+    post:
+      summary: Resolve a collaboration comment
+      operationId: playgroundCollabResolveComment
+      tags: [Playground]
+      parameters:
+        - name: sessId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: commentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Comment resolved
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/playground/templates:
+    post:
+      summary: Register a playground template
+      operationId: playgroundRegisterTemplate
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Template registered
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    get:
+      summary: List playground templates
+      operationId: playgroundListTemplates
+      tags: [Playground]
+      responses:
+        "200":
+          description: List of templates
+
+  /api/v1/playground/experiments:
+    post:
+      summary: Create a playground experiment
+      operationId: playgroundCreateExperiment
+      tags: [Playground]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Experiment created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/playground/experiments/{id}:
+    get:
+      summary: Get a playground experiment
+      operationId: playgroundGetExperiment
+      tags: [Playground]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Experiment details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # --- Marketplace ---
+
+  /api/v1/marketplace/publish:
+    post:
+      summary: Publish a template to the marketplace
+      operationId: publishTemplate
+      tags: [Marketplace]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Template published
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/marketplace/search:
+    get:
+      summary: Search the marketplace
+      operationId: searchMarketplace
+      tags: [Marketplace]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Search results
+
+  /api/v1/marketplace/templates/{id}:
+    get:
+      summary: Get a marketplace template
+      operationId: getMarketplaceTemplate
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Template details
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Delete a marketplace template
+      operationId: deleteMarketplaceTemplate
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Template deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/templates/{id}/install:
+    post:
+      summary: Install a marketplace template
+      operationId: installMarketplaceTemplate
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Template installed
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/templates/{id}/review:
+    post:
+      summary: Add a review to a marketplace template
+      operationId: addTemplateReview
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Review added
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/templates/{id}/reviews:
+    get:
+      summary: Get reviews for a marketplace template
+      operationId: getTemplateReviews
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Template reviews
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/templates/{id}/stats:
+    get:
+      summary: Get statistics for a marketplace template
+      operationId: getTemplateStats
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Template statistics
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/templates/{id}/fork:
+    post:
+      summary: Fork a marketplace template
+      operationId: forkMarketplaceTemplate
+      tags: [Marketplace]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "201":
+          description: Template forked
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/marketplace/trending:
+    get:
+      summary: Get trending marketplace templates
+      operationId: getMarketplaceTrending
+      tags: [Marketplace]
+      responses:
+        "200":
+          description: Trending templates
+
+  /api/v1/marketplace/categories:
+    get:
+      summary: List marketplace categories
+      operationId: listMarketplaceCategories
+      tags: [Marketplace]
+      responses:
+        "200":
+          description: List of categories
+
+  /api/v1/marketplace/builtin:
+    get:
+      summary: List built-in marketplace templates
+      operationId: listMarketplaceBuiltin
+      tags: [Marketplace]
+      responses:
+        "200":
+          description: Built-in templates
+
+  # --- Analytics ---
+
+  /api/v1/analytics/budgets:
+    post:
+      summary: Set an analytics budget
+      operationId: handleAnalyticsSetBudget
+      tags: [Analytics]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Budget set
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/analytics/summary:
+    get:
+      summary: Get analytics summary
+      operationId: handleAnalyticsSummary
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Analytics summary
+
+  /api/v1/analytics/cost-trends:
+    get:
+      summary: Get cost trend analytics
+      operationId: handleAnalyticsCostTrends
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Cost trends
+
+  /api/v1/analytics/model-usage:
+    get:
+      summary: Get model usage analytics
+      operationId: handleAnalyticsModelUsage
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Model usage data
+
+  /api/v1/analytics/latency:
+    get:
+      summary: Get latency analytics
+      operationId: handleAnalyticsLatency
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Latency data
+
+  /api/v1/analytics/anomalies:
+    get:
+      summary: Get anomaly detection results
+      operationId: handleAnalyticsAnomalies
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Detected anomalies
+
+  /api/v1/analytics/patterns:
+    get:
+      summary: Get usage pattern analytics
+      operationId: handleAnalyticsPatterns
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Usage patterns
+
+  /api/v1/analytics/forecast:
+    get:
+      summary: Get usage forecast
+      operationId: handleAnalyticsForecast
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Usage forecast
+
+  /api/v1/analytics/alerts:
+    get:
+      summary: Get analytics alerts
+      operationId: handleAnalyticsAlerts
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Analytics alerts
+
+  # --- Sandbox ---
+
+  /api/v1/sandbox/create:
+    post:
+      summary: Create a sandbox environment
+      operationId: sandboxCreate
+      tags: [Sandbox]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Sandbox created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/sandbox/{id}:
+    get:
+      summary: Get a sandbox environment
+      operationId: sandboxGet
+      tags: [Sandbox]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Sandbox details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sandbox/{id}/run:
+    post:
+      summary: Run a workflow in a sandbox
+      operationId: sandboxRun
+      tags: [Sandbox]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Sandbox run result
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sandbox/share/{token}:
+    get:
+      summary: Get a shared sandbox by token
+      operationId: sandboxGetByToken
+      tags: [Sandbox]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Shared sandbox details
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sandbox/{id}/share-url:
+    get:
+      summary: Get the share URL for a sandbox
+      operationId: sandboxShareURL
+      tags: [Sandbox]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Share URL
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sandbox/recent:
+    get:
+      summary: List recent sandboxes
+      operationId: sandboxListRecent
+      tags: [Sandbox]
+      responses:
+        "200":
+          description: Recent sandboxes
+
+  /api/v1/sandbox/examples:
+    get:
+      summary: List sandbox examples
+      operationId: sandboxExamples
+      tags: [Sandbox]
+      responses:
+        "200":
+          description: Example sandboxes
+
+  # --- Cache ---
+
+  /api/v1/cache/invalidate:
+    post:
+      summary: Invalidate cache entries
+      operationId: handleInvalidateCache
+      tags: [Cache]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Cache invalidated
+
+  /api/v1/cache/clear:
+    post:
+      summary: Clear all cache entries
+      operationId: handleClearCache
+      tags: [Cache]
+      responses:
+        "200":
+          description: Cache cleared
+
+  /api/v1/cache/config:
+    put:
+      summary: Update cache configuration
+      operationId: handleUpdateCacheConfig
+      tags: [Cache]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Configuration updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    get:
+      summary: Get cache configuration
+      operationId: handleGetCacheConfig
+      tags: [Cache]
+      responses:
+        "200":
+          description: Cache configuration
+
+  /api/v1/cache/stats:
+    get:
+      summary: Get cache statistics
+      operationId: handleGetCacheStats
+      tags: [Cache]
+      responses:
+        "200":
+          description: Cache statistics
+
+  # --- Testing ---
+
+  /api/v1/testing/run:
+    post:
+      summary: Run workflow tests
+      operationId: runTestsAPI
+      tags: [Testing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Test results
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/testing/lint:
+    post:
+      summary: Lint workflow tests
+      operationId: lintTestsAPI
+      tags: [Testing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Lint results
+
+  /api/v1/testing/suite:
+    post:
+      summary: Run a test suite
+      operationId: runSuiteAPI
+      tags: [Testing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Suite results
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/testing/report:
+    get:
+      summary: Get test report
+      operationId: getTestReport
+      tags: [Testing]
+      responses:
+        "200":
+          description: Test report
+
+  # --- Optimizer Advanced ---
+
+  /api/v1/optimizer/{workflowId}/analyze:
+    post:
+      summary: Analyze a workflow for optimization opportunities
+      operationId: analyzeWorkflowOptimizer
+      tags: [Optimizer]
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Analysis results
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/optimizer/{workflowId}/apply:
+    post:
+      summary: Apply optimizer recommendations
+      operationId: applyOptimizer
+      tags: [Optimizer]
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Optimizations applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/optimizer/{workflowId}/auto-apply:
+    post:
+      summary: Auto-apply optimizer recommendations
+      operationId: autoApplyOptimizer
+      tags: [Optimizer]
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Auto-optimizations applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/optimizer/feedback:
+    post:
+      summary: Record optimizer feedback
+      operationId: recordOptimizerFeedback
+      tags: [Optimizer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Feedback recorded
+
+  /api/v1/optimizer/effectiveness:
+    get:
+      summary: Get optimizer effectiveness metrics
+      operationId: getOptimizerEffectiveness
+      tags: [Optimizer]
+      responses:
+        "200":
+          description: Effectiveness metrics
+
+  /api/v1/optimizer/profiles/{stepId}:
+    get:
+      summary: Get optimizer profiles for a step
+      operationId: getOptimizerProfiles
+      tags: [Optimizer]
+      parameters:
+        - name: stepId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Step profiles
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/optimizer/decisions:
+    get:
+      summary: Get optimizer decision log
+      operationId: getOptimizerDecisions
+      tags: [Optimizer]
+      responses:
+        "200":
+          description: Decision log
+
+  /api/v1/optimizer/{workflowId}/dry-run:
+    get:
+      summary: Dry-run optimizer analysis
+      operationId: dryRunOptimizer
+      tags: [Optimizer]
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Dry-run results
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   parameters:
     id:
