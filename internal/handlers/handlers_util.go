@@ -78,6 +78,8 @@ func shellHandler(ctx context.Context, step model.Step, input []byte) ([]byte, f
 	if !allowedShellCommands[baseName] {
 		return nil, 0, fmt.Errorf("util.shell: command %q is not in the allowed commands list", baseName)
 	}
+	// Force use of bare command name to prevent path-based allowlist bypass
+	args[0] = baseName
 
 	timeout := configutil.Int(step.Config, "timeout_seconds", 30)
 	shellCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
