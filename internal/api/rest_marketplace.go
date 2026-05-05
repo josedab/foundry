@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
@@ -112,8 +113,10 @@ func (s *RESTServer) installMarketplaceTemplate(w http.ResponseWriter, r *http.R
 	var req struct {
 		OutputPath string `json:"output_path"`
 	}
-	// Body is optional
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
 
 	if err := s.marketplaceRegistry.Deploy(r.Context(), id, req.OutputPath); err != nil {
 		s.logError(r, "failed to install template")
