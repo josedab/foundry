@@ -14,8 +14,9 @@ import (
 
 // mockStore implements store.Store for testing with minimal stubs.
 type mockStore struct {
-	stepExecs map[string]*model.StepExecution
-	updateErr error
+	stepExecs     map[string]*model.StepExecution
+	updateErr     error
+	createStepErr error
 }
 
 func newMockStore() *mockStore {
@@ -49,6 +50,9 @@ func (m *mockStore) ListRunningExecutions(_ context.Context) ([]*model.Execution
 func (m *mockStore) CountExecutions(_ context.Context) (int64, error) { return 0, nil }
 
 func (m *mockStore) CreateStepExecution(_ context.Context, se *model.StepExecution) error {
+	if m.createStepErr != nil {
+		return m.createStepErr
+	}
 	m.stepExecs[se.ID] = se
 	return nil
 }
@@ -494,5 +498,73 @@ func TestSuspendStep_StoreUpdateError(t *testing.T) {
 	err := executor.SuspendStep(context.Background(), se)
 	if err == nil {
 		t.Fatal("expected store error")
+	}
+}
+
+func TestRegisterHandler_Overwrite(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("h1", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{"v":1}`), 0, nil
+	})
+	executor.RegisterHandler("h1", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{"v":2}`), 0.02, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "h1", Type: model.StepTypeIO}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	if err := executor.Execute(context.Background(), exec, step, se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if se.ActualCost != 0.02 {
+		t.Errorf("expected overwritten handler cost 0.02, got %f", se.ActualCost)
+	}
+}
+
+func TestExecute_StoreUpdateError(t *testing.T) {
+	ms := newMockStore()
+	ms.updateErr = errors.New("store write error")
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{}`), 0, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "handler", Type: model.StepTypeIO}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	err := executor.Execute(context.Background(), exec, step, se)
+	if err == nil {
+		t.Fatal("expected store error")
+	}
+}
+
+func TestExecute_ZeroCostHandler(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	executor.RegisterHandler("free-handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{"free":true}`), 0, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "free-handler", Type: model.StepTypeIO}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	if err := executor.Execute(context.Background(), exec, step, se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if se.ActualCost != 0 {
+		t.Errorf("expected zero cost, got %f", se.ActualCost)
+	}
+	if se.Status != model.StepCompleted {
+		t.Errorf("expected completed, got %s", se.Status)
 	}
 }
