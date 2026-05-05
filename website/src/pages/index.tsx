@@ -152,6 +152,52 @@ function ComparisonSection() {
   );
 }
 
+function ArchitectureDiagram() {
+  return (
+    <section className={styles.architecture}>
+      <div className="container">
+        <Heading as="h2" className="text--center" style={{marginBottom: '1rem'}}>
+          How It Works
+        </Heading>
+        <p className="text--center" style={{marginBottom: '2rem', opacity: 0.8, maxWidth: '600px', margin: '0 auto 2rem'}}>
+          YAML workflows are parsed into DAGs, scheduled by latency class, and executed across
+          typed worker pools — all within a single binary.
+        </p>
+        <div className={styles.archGrid}>
+          <div className={styles.archCard}>
+            <span className={styles.archIcon}>📄</span>
+            <strong>1. Define</strong>
+            <p>Write workflows as YAML with typed steps and dependencies</p>
+          </div>
+          <div className={styles.archArrow}>→</div>
+          <div className={styles.archCard}>
+            <span className={styles.archIcon}>🔍</span>
+            <strong>2. Parse & Validate</strong>
+            <p>DAG cycle detection, step type validation, cost model checks</p>
+          </div>
+          <div className={styles.archArrow}>→</div>
+          <div className={styles.archCard}>
+            <span className={styles.archIcon}>⚡</span>
+            <strong>3. Schedule</strong>
+            <p>Latency-aware dispatch to inference, I/O, CPU, and human pools</p>
+          </div>
+          <div className={styles.archArrow}>→</div>
+          <div className={styles.archCard}>
+            <span className={styles.archIcon}>✅</span>
+            <strong>4. Execute & Track</strong>
+            <p>Run handlers, track costs, checkpoint state, stream results</p>
+          </div>
+        </div>
+        <div className="text--center" style={{marginTop: '2rem'}}>
+          <Link className="button button--outline button--primary" to="/docs/core-concepts/architecture">
+            Deep Dive: Architecture →
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function QuickExample() {
   const yamlExample = `name: customer-support-agent
 version: "1.0"
@@ -192,6 +238,40 @@ steps:
   );
 }
 
+function SDKSection() {
+  return (
+    <section className={styles.sdks}>
+      <div className="container">
+        <Heading as="h2" className="text--center" style={{marginBottom: '2rem'}}>
+          Your Language, Your Choice
+        </Heading>
+        <div className={styles.sdkGrid}>
+          <div className={styles.sdkCard}>
+            <strong>Go SDK</strong>
+            <code>go get github.com/foundry-ai/foundry/pkg/sdk</code>
+            <p>Type-safe client + fluent workflow builder</p>
+          </div>
+          <div className={styles.sdkCard}>
+            <strong>Python SDK</strong>
+            <code>pip install foundry-sdk</code>
+            <p>Async support + CLI included</p>
+          </div>
+          <div className={styles.sdkCard}>
+            <strong>TypeScript SDK</strong>
+            <code>npm install @foundry-ai/sdk</code>
+            <p>Full type definitions + streaming</p>
+          </div>
+        </div>
+        <div className="text--center" style={{marginTop: '1.5rem'}}>
+          <Link className="button button--outline button--primary" to="/docs/sdks">
+            SDK Documentation →
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function Home(): ReactNode {
   return (
     <Layout
@@ -200,8 +280,10 @@ export default function Home(): ReactNode {
       <HomepageHeader />
       <main>
         <FeatureGrid />
+        <ArchitectureDiagram />
         <QuickExample />
         <ComparisonSection />
+        <SDKSection />
       </main>
     </Layout>
   );
