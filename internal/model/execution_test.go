@@ -268,6 +268,14 @@ func TestExecution_CanTransition(t *testing.T) {
 	}
 }
 
+func TestExecution_CanTransition_UnknownStatus(t *testing.T) {
+	t.Parallel()
+	exec := &Execution{Status: ExecutionStatus("bogus")}
+	if exec.CanTransition(ExecutionRunning) {
+		t.Fatal("expected unknown status to reject all transitions")
+	}
+}
+
 func TestStepExecution_CanTransitionStep(t *testing.T) {
 	t.Parallel()
 	se := &StepExecution{Status: StepPending}
@@ -276,5 +284,31 @@ func TestStepExecution_CanTransitionStep(t *testing.T) {
 	}
 	if se.CanTransitionStep(StepCompleted) {
 		t.Fatal("expected pending -> completed to be invalid")
+	}
+}
+
+func TestStepExecution_CanTransitionStep_UnknownStatus(t *testing.T) {
+	t.Parallel()
+	se := &StepExecution{Status: StepStatus("bogus")}
+	if se.CanTransitionStep(StepRunning) {
+		t.Fatal("expected unknown status to reject all transitions")
+	}
+}
+
+func TestExecution_Transition_UnknownStatus(t *testing.T) {
+	t.Parallel()
+	exec := &Execution{Status: ExecutionStatus("bogus")}
+	err := exec.Transition(ExecutionRunning)
+	if err == nil {
+		t.Fatal("expected error for unknown source status")
+	}
+}
+
+func TestStepExecution_TransitionStep_UnknownStatus(t *testing.T) {
+	t.Parallel()
+	se := &StepExecution{Status: StepStatus("bogus")}
+	err := se.TransitionStep(StepRunning)
+	if err == nil {
+		t.Fatal("expected error for unknown source status")
 	}
 }
