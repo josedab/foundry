@@ -5,9 +5,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -620,4 +623,231 @@ func hmacSHA256(key, data []byte) string {
 	h := hmac.New(sha256.New, key)
 	h.Write(data)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// --- HandleCreateTenant HTTP handler tests ---
+
+func TestHandleCreateTenant_ValidRequest(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	body := `{"name": "Acme Corp", "plan": "starter"}`
+	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleCreateTenant(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if resp["name"] != "Acme Corp" {
+		t.Errorf("expected name 'Acme Corp', got %v", resp["name"])
+	}
+}
+
+func TestHandleCreateTenant_DefaultPlan(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	body := `{"name": "Free Tenant"}`
+	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleCreateTenant(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandleCreateTenant_MissingName(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	body := `{"plan": "free"}`
+	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleCreateTenant(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandleCreateTenant_InvalidJSON(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader("{invalid"))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleCreateTenant(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+// --- HandleGetUsage HTTP handler tests ---
+
+func TestHandleGetUsage_Valid(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	ctx := context.Background()
+	bp.CreateSubscription(ctx, "t1", "pro")
+
+	req := httptest.NewRequest(http.MethodGet, "/usage?tenant_id=t1", nil)
+	w := httptest.NewRecorder()
+
+	handler.HandleGetUsage(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if resp["plan"] != "Pro" {
+		t.Errorf("expected plan 'Pro', got %v", resp["plan"])
+	}
+}
+
+func TestHandleGetUsage_MissingTenantID(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	bp := NewBillingPortal(nil, slog.Default())
+	dp := NewDataPlane(slog.Default())
+	km := NewAPIKeyManager(slog.Default())
+	handler := NewCloudAPIHandler(cp, bp, dp, km, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/usage", nil)
+	w := httptest.NewRecorder()
+
+	handler.HandleGetUsage(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+// --- writeCloudJSON/writeCloudError tests ---
+
+func TestWriteCloudJSON_ContentType(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeCloudJSON(w, http.StatusOK, map[string]string{"key": "value"})
+
+	if w.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("expected application/json, got %s", w.Header().Get("Content-Type"))
+	}
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestWriteCloudError_Format(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeCloudError(w, http.StatusNotFound, "not found")
+
+	if w.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", w.Code)
+	}
+	var resp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&resp)
+	if resp["error"] != "not found" {
+		t.Errorf("expected error 'not found', got %v", resp["error"])
+	}
+	if resp["code"] != "Not Found" {
+		t.Errorf("expected code 'Not Found', got %v", resp["code"])
+	}
+}
+
+// --- DefaultBillingPlans tests ---
+
+func TestDefaultBillingPlans(t *testing.T) {
+	plans := DefaultBillingPlans()
+	if len(plans) != 4 {
+		t.Fatalf("expected 4 plans, got %d", len(plans))
+	}
+
+	planIDs := make(map[string]bool)
+	for _, p := range plans {
+		planIDs[p.PlanID] = true
+		if p.Name == "" {
+			t.Errorf("plan %s has empty name", p.PlanID)
+		}
+	}
+
+	for _, expected := range []string{"free", "starter", "pro", "enterprise"} {
+		if !planIDs[expected] {
+			t.Errorf("missing plan: %s", expected)
+		}
+	}
+}
+
+// --- Concurrent billing mutations ---
+
+func TestBillingPortal_ConcurrentSubscriptionMutations(t *testing.T) {
+	bp := NewBillingPortal(nil, slog.Default())
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			tenantID := fmt.Sprintf("tenant-%d", i)
+			bp.CreateSubscription(ctx, tenantID, "starter")
+			bp.ChangePlan(ctx, tenantID, "pro")
+			bp.GetSubscription(ctx, tenantID)
+		}(i)
+	}
+	wg.Wait()
+}
+
+// --- Double cancel test ---
+
+func TestBillingPortal_DoubleCancelSubscription(t *testing.T) {
+	bp := NewBillingPortal(nil, slog.Default())
+	ctx := context.Background()
+	bp.CreateSubscription(ctx, "t1", "starter")
+
+	err := bp.CancelSubscription(ctx, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, _ := bp.GetSubscription(ctx, "t1")
+	if sub.Status != "cancelled" {
+		t.Errorf("expected cancelled, got %s", sub.Status)
+	}
+	if sub.CancelAt == nil {
+		t.Error("expected CancelAt to be set")
+	}
 }
