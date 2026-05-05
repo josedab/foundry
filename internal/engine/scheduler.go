@@ -81,6 +81,10 @@ func LatencyClass(t model.StepType) string {
 		return "io"
 	case model.StepTypeEnsemble:
 		return "inference"
+	case model.StepTypeA2A:
+		return "io"
+	case model.StepTypeMCP:
+		return "io"
 	default:
 		return "default"
 	}

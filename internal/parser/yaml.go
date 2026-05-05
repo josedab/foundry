@@ -283,7 +283,7 @@ func convert(raw rawWorkflow) (*model.Workflow, error) {
 
 func parseStepType(s string) (model.StepType, error) {
 	switch model.StepType(s) {
-	case model.StepTypeInference, model.StepTypeIO, model.StepTypeCPU, model.StepTypeHumanApproval, model.StepTypeAgentLoop, model.StepTypeWorkflow, model.StepTypeEval, model.StepTypeMemory, model.StepTypeEnsemble:
+	case model.StepTypeInference, model.StepTypeIO, model.StepTypeCPU, model.StepTypeHumanApproval, model.StepTypeAgentLoop, model.StepTypeWorkflow, model.StepTypeEval, model.StepTypeMemory, model.StepTypeEnsemble, model.StepTypeA2A, model.StepTypeMCP:
 		return model.StepType(s), nil
 	default:
 		return "", fmt.Errorf("unknown step type: %s", s)
