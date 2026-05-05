@@ -568,3 +568,106 @@ func TestExecute_ZeroCostHandler(t *testing.T) {
 		t.Errorf("expected completed, got %s", se.Status)
 	}
 }
+
+func TestSetCache(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	cache := NewInMemoryStepCache(CacheConfig{
+		MaxEntries:          100,
+		TTL:                 5 * time.Minute,
+		SimilarityThreshold: 0.95,
+	})
+	executor.SetCache(cache)
+
+	// Verify cache is used by executing a step, then checking cache hit
+	executor.RegisterHandler("cached-handler", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		return []byte(`{"result":"cached"}`), 0.05, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "cached-handler", Type: model.StepTypeInference}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	if err := executor.Execute(context.Background(), exec, step, se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if se.Status != model.StepCompleted {
+		t.Errorf("expected completed, got %s", se.Status)
+	}
+
+	stats := cache.Stats()
+	if stats.Misses == 0 {
+		t.Error("expected at least one cache miss on first execution")
+	}
+}
+
+func TestSetCache_Nil(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	// SetCache with nil should be a no-op
+	executor.SetCache(nil)
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "nonexistent", Type: model.StepTypeIO}
+	se := model.NewStepExecution(exec.ID, step.ID)
+
+	// Should still work with default NoOpStepCache
+	if err := executor.Execute(context.Background(), exec, step, se); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestExecute_CacheHit(t *testing.T) {
+	ms := newMockStore()
+	tracker := cost.NewTracker()
+	executor := NewExecutor(ms, tracker, slog.Default())
+
+	cache := NewInMemoryStepCache(CacheConfig{
+		MaxEntries:          100,
+		TTL:                 5 * time.Minute,
+		SimilarityThreshold: 0.95,
+	})
+	executor.SetCache(cache)
+
+	handlerCalls := 0
+	executor.RegisterHandler("cacheable", func(_ context.Context, _ model.Step, _ []byte) ([]byte, float64, error) {
+		handlerCalls++
+		return []byte(`{"result":"computed"}`), 0.10, nil
+	})
+
+	exec := model.NewExecution("wf-1", 0, nil)
+	step := model.Step{ID: "s1", Handler: "cacheable", Type: model.StepTypeInference}
+
+	// First execution: cache miss
+	se1 := model.NewStepExecution(exec.ID, step.ID)
+	if err := executor.Execute(context.Background(), exec, step, se1); err != nil {
+		t.Fatalf("first execute: %v", err)
+	}
+	if handlerCalls != 1 {
+		t.Errorf("expected 1 handler call, got %d", handlerCalls)
+	}
+	if se1.ActualCost != 0.10 {
+		t.Errorf("expected cost 0.10, got %f", se1.ActualCost)
+	}
+
+	// Second execution with same step: cache hit
+	se2 := model.NewStepExecution(exec.ID, step.ID)
+	if err := executor.Execute(context.Background(), exec, step, se2); err != nil {
+		t.Fatalf("second execute: %v", err)
+	}
+	// Handler should NOT be called again
+	if handlerCalls != 1 {
+		t.Errorf("expected handler not called again (cache hit), got %d calls", handlerCalls)
+	}
+	// Cached results should have zero cost
+	if se2.ActualCost != 0 {
+		t.Errorf("expected zero cost for cached result, got %f", se2.ActualCost)
+	}
+	if se2.Status != model.StepCompleted {
+		t.Errorf("expected completed, got %s", se2.Status)
+	}
+}
