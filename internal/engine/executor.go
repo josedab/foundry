@@ -24,6 +24,7 @@ type Executor struct {
 	store    store.Store
 	tracker  *cost.Tracker
 	handlers map[string]StepHandler
+	cache    StepCache
 	logger   *slog.Logger
 }
 
@@ -33,7 +34,15 @@ func NewExecutor(s store.Store, t *cost.Tracker, logger *slog.Logger) *Executor 
 		store:    s,
 		tracker:  t,
 		handlers: make(map[string]StepHandler),
+		cache:    &NoOpStepCache{},
 		logger:   logger,
+	}
+}
+
+// SetCache configures the step cache for semantic deduplication.
+func (e *Executor) SetCache(cache StepCache) {
+	if cache != nil {
+		e.cache = cache
 	}
 }
 
@@ -58,6 +67,24 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 		e.logger.Warn("no handler registered, using default",
 			slog.String("handler", step.Handler), slog.String("step_id", step.ID))
 		handler = defaultHandler
+	}
+
+	// Check cache before executing
+	cacheKey := BuildCacheKey(step.ID, step.Handler, step.Config, se.Input)
+	if cached, hit := e.cache.Get(cacheKey); hit {
+		se.Output = cached.Output
+		se.ActualCost = 0 // cached results are free
+		if err := TransitionStep(se, model.StepReady); err != nil {
+			return fmt.Errorf("transitioning to ready: %w", err)
+		}
+		if err := TransitionStep(se, model.StepRunning); err != nil {
+			return fmt.Errorf("transitioning to running: %w", err)
+		}
+		if err := TransitionStep(se, model.StepCompleted); err != nil {
+			return fmt.Errorf("transitioning to completed: %w", err)
+		}
+		e.logger.Info("step cache hit", slog.String("step_id", step.ID))
+		return e.store.UpdateStepExecution(ctx, se)
 	}
 
 	// Apply timeout if configured
@@ -116,6 +143,12 @@ func (e *Executor) Execute(ctx context.Context, exec *model.Execution, step mode
 			e.tracker.RecordCost(exec.ID, step.ID, stepCost) //nolint:errcheck // stepCost from handler is trusted non-negative
 			observability.StepDurationSeconds.WithLabelValues(observability.SanitizeStepType(string(step.Type)), "completed").Observe(stepDuration)
 			telemetry.SetStepCost(span, stepCost, "")
+			// Store in cache for future deduplication
+			e.cache.Put(cacheKey, &CacheEntry{
+				Output:  output,
+				CostUSD: stepCost,
+				Model:   cacheKey.Model,
+			})
 			if err := TransitionStep(se, model.StepCompleted); err != nil {
 				e.logger.Error("failed to transition step to completed",
 					slog.String("step_id", step.ID), slog.String("error", err.Error()))
