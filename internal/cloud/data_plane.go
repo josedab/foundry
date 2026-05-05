@@ -22,7 +22,7 @@ type ExecutionEnvironment struct {
 	Status          string            `json:"status"` // provisioning, ready, scaling, terminated
 	ResourceLimits  ResourceLimits    `json:"resource_limits"`
 	CurrentUsage    ResourceUsage     `json:"current_usage"`
-	EnvironmentVars map[string]string `json:"environment_vars,omitempty"`
+	EnvironmentVars map[string]string `json:"-"`
 	CreatedAt       time.Time         `json:"created_at"`
 }
 

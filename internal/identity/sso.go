@@ -20,7 +20,7 @@ type OIDCConfig struct {
 type SAMLConfig struct {
 	EntityID             string `json:"entity_id"`
 	SSOURL               string `json:"sso_url"`
-	Certificate          string `json:"certificate"`
+	Certificate          string `json:"-"`
 	NameIDFormat         string `json:"name_id_format,omitempty"`
 	AssertionConsumerURL string `json:"assertion_consumer_url"`
 }

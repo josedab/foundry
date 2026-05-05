@@ -25,7 +25,7 @@ type APIKeyEntry struct {
 	ID        string     `json:"id"`
 	TenantID  string     `json:"tenant_id"`
 	Name      string     `json:"name"`
-	KeyHash   string     `json:"key_hash"`
+	KeyHash   string     `json:"-"`
 	Prefix    string     `json:"prefix"` // first 8 chars for identification
 	Scopes    []string   `json:"scopes"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
