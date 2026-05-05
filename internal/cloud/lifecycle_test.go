@@ -310,3 +310,57 @@ func TestHandleOnboard_MissingFields(t *testing.T) {
 		t.Fatalf("expected 400, got %d", w.Code)
 	}
 }
+
+func TestHandleListRegions(t *testing.T) {
+	logger := slog.Default()
+	handler := NewCloudAPIHandler(
+		NewControlPlane(logger),
+		NewBillingPortal(nil, logger),
+		NewDataPlane(logger),
+		NewAPIKeyManager(logger),
+		logger,
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/regions", nil)
+	w := httptest.NewRecorder()
+	handler.HandleListRegions(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	var regions []EdgeRegion
+	if err := json.NewDecoder(w.Body).Decode(&regions); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if len(regions) == 0 {
+		t.Fatal("expected at least one region")
+	}
+}
+
+func TestHandleListPlans(t *testing.T) {
+	logger := slog.Default()
+	handler := NewCloudAPIHandler(
+		NewControlPlane(logger),
+		NewBillingPortal(nil, logger),
+		NewDataPlane(logger),
+		NewAPIKeyManager(logger),
+		logger,
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/plans", nil)
+	w := httptest.NewRecorder()
+	handler.HandleListPlans(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	var plans []map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&plans); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if len(plans) != 4 {
+		t.Errorf("expected 4 plans, got %d", len(plans))
+	}
+}
