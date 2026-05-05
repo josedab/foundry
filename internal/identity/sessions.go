@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"time"
 
@@ -53,7 +54,7 @@ func (m *Manager) ValidateSession(token string) (*User, error) {
 	defer m.mu.Unlock()
 
 	for _, session := range m.sessions {
-		if session.Token == token {
+		if subtle.ConstantTimeCompare([]byte(session.Token), []byte(token)) == 1 {
 			if time.Now().After(session.ExpiresAt) {
 				return nil, fmt.Errorf("session expired")
 			}
