@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -96,7 +97,7 @@ type TriggerManager struct {
 	dedup       map[string]time.Time // content hash → last seen
 	batchQueues map[string][]json.RawMessage
 	batchTimers map[string]*time.Timer
-	onExecute   func(workflowID string, input json.RawMessage) error
+	onExecute   func(ctx context.Context, workflowID string, input json.RawMessage) error
 	logger      *slog.Logger
 	stopCh      chan struct{}
 }
@@ -115,7 +116,7 @@ func NewTriggerManager(logger *slog.Logger) *TriggerManager {
 }
 
 // SetExecutionCallback sets the callback invoked when a trigger fires a workflow.
-func (tm *TriggerManager) SetExecutionCallback(fn func(workflowID string, input json.RawMessage) error) {
+func (tm *TriggerManager) SetExecutionCallback(fn func(ctx context.Context, workflowID string, input json.RawMessage) error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 	tm.onExecute = fn
@@ -312,7 +313,7 @@ func (tm *TriggerManager) flushBatchLocked(trigger *Trigger) (*TriggerEvent, err
 	}
 
 	if exec != nil {
-		if err := exec(trigger.Config.WorkflowID, batchPayload); err != nil {
+		if err := exec(context.Background(), trigger.Config.WorkflowID, batchPayload); err != nil {
 			evt.Status = TriggerStatusFailed
 			evt.Error = err.Error()
 			tm.handleFailureLocked(trigger, evt)
@@ -340,7 +341,7 @@ func (tm *TriggerManager) executeTriggered(trigger *Trigger, payload json.RawMes
 	}
 
 	if exec != nil {
-		if err := exec(trigger.Config.WorkflowID, payload); err != nil {
+		if err := exec(context.Background(), trigger.Config.WorkflowID, payload); err != nil {
 			evt.Status = TriggerStatusFailed
 			evt.Error = err.Error()
 			tm.mu.Lock()
@@ -447,7 +448,7 @@ func (tm *TriggerManager) RetryDLQEvent(eventID string) (*TriggerEvent, error) {
 			e.Attempts++
 			exec := tm.onExecute
 			if exec != nil {
-				if err := exec(trigger.Config.WorkflowID, e.Payload); err != nil {
+				if err := exec(context.Background(), trigger.Config.WorkflowID, e.Payload); err != nil {
 					e.Error = err.Error()
 					tm.handleFailureLocked(trigger, &e)
 				} else {

@@ -474,7 +474,7 @@ func (s *RESTServer) handleInboundWebhook(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	result, err := s.webhookInbound.HandleRequest("/"+path, payload, headers, r.RemoteAddr)
+	result, err := s.webhookInbound.HandleRequest(r.Context(), "/"+path, payload, headers, r.RemoteAddr)
 	if err != nil {
 		s.writeInternalError(w, r, "webhook processing failed", err)
 		return

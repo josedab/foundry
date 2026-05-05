@@ -129,14 +129,14 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, llmReg *llm.Registr
 	s.setupRoutes()
 
 	// Wire inbound webhook trigger to workflow execution
-	s.webhookInbound.SetTriggerHandler(func(workflowID string, payload json.RawMessage) error {
-		_, err := handlers.RunWorkflow(context.Background(), workflowID, payload)
+	s.webhookInbound.SetTriggerHandler(func(ctx context.Context, workflowID string, payload json.RawMessage) error {
+		_, err := handlers.RunWorkflow(ctx, workflowID, payload)
 		return err
 	})
 
 	// Wire trigger manager to workflow execution
-	s.triggerManager.SetExecutionCallback(func(workflowID string, input json.RawMessage) error {
-		_, err := handlers.RunWorkflow(context.Background(), workflowID, input)
+	s.triggerManager.SetExecutionCallback(func(ctx context.Context, workflowID string, input json.RawMessage) error {
+		_, err := handlers.RunWorkflow(ctx, workflowID, input)
 		return err
 	})
 

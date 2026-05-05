@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -103,7 +104,7 @@ func TestHandleRequestNoAuth(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
 
 	triggered := false
-	m.SetTriggerHandler(func(workflowID string, payload json.RawMessage) error {
+	m.SetTriggerHandler(func(_ context.Context, workflowID string, payload json.RawMessage) error {
 		triggered = true
 		if workflowID != "my-workflow" {
 			t.Fatalf("expected workflow my-workflow, got %s", workflowID)
@@ -117,7 +118,7 @@ func TestHandleRequestNoAuth(t *testing.T) {
 		Auth:           InboundAuthNone,
 	})
 
-	req, err := m.HandleRequest("/hooks/test", json.RawMessage(`{"key":"value"}`), nil, "1.2.3.4")
+	req, err := m.HandleRequest(context.Background(), "/hooks/test", json.RawMessage(`{"key":"value"}`), nil, "1.2.3.4")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -131,7 +132,7 @@ func TestHandleRequestNoAuth(t *testing.T) {
 
 func TestHandleRequestAPIKeyAuth(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
-	m.SetTriggerHandler(func(string, json.RawMessage) error { return nil })
+	m.SetTriggerHandler(func(context.Context, string, json.RawMessage) error { return nil })
 
 	m.RegisterEndpoint(&InboundEndpoint{
 		Path:           "/hooks/apikey",
@@ -141,19 +142,19 @@ func TestHandleRequestAPIKeyAuth(t *testing.T) {
 	})
 
 	// Missing key
-	_, err := m.HandleRequest("/hooks/apikey", json.RawMessage(`{}`), nil, "")
+	_, err := m.HandleRequest(context.Background(), "/hooks/apikey", json.RawMessage(`{}`), nil, "")
 	if err == nil {
 		t.Fatal("expected auth error for missing API key")
 	}
 
 	// Wrong key
-	_, err = m.HandleRequest("/hooks/apikey", json.RawMessage(`{}`), map[string]string{"x-api-key": "wrong"}, "")
+	_, err = m.HandleRequest(context.Background(), "/hooks/apikey", json.RawMessage(`{}`), map[string]string{"x-api-key": "wrong"}, "")
 	if err == nil {
 		t.Fatal("expected auth error for wrong API key")
 	}
 
 	// Correct key
-	req, err := m.HandleRequest("/hooks/apikey", json.RawMessage(`{}`), map[string]string{"x-api-key": "my-secret-key"}, "")
+	req, err := m.HandleRequest(context.Background(), "/hooks/apikey", json.RawMessage(`{}`), map[string]string{"x-api-key": "my-secret-key"}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -164,7 +165,7 @@ func TestHandleRequestAPIKeyAuth(t *testing.T) {
 
 func TestHandleRequestHMACAuth(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
-	m.SetTriggerHandler(func(string, json.RawMessage) error { return nil })
+	m.SetTriggerHandler(func(context.Context, string, json.RawMessage) error { return nil })
 
 	secret := "hmac-secret"
 	m.RegisterEndpoint(&InboundEndpoint{
@@ -179,7 +180,7 @@ func TestHandleRequestHMACAuth(t *testing.T) {
 	mac.Write(payload)
 	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 
-	req, err := m.HandleRequest("/hooks/hmac", payload, map[string]string{"x-foundry-signature": sig}, "")
+	req, err := m.HandleRequest(context.Background(), "/hooks/hmac", payload, map[string]string{"x-foundry-signature": sig}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -188,7 +189,7 @@ func TestHandleRequestHMACAuth(t *testing.T) {
 	}
 
 	// Invalid signature
-	_, err = m.HandleRequest("/hooks/hmac", payload, map[string]string{"x-foundry-signature": "sha256=invalid"}, "")
+	_, err = m.HandleRequest(context.Background(), "/hooks/hmac", payload, map[string]string{"x-foundry-signature": "sha256=invalid"}, "")
 	if err == nil {
 		t.Fatal("expected auth error for invalid HMAC")
 	}
@@ -196,7 +197,7 @@ func TestHandleRequestHMACAuth(t *testing.T) {
 
 func TestHandleRequestBearerAuth(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
-	m.SetTriggerHandler(func(string, json.RawMessage) error { return nil })
+	m.SetTriggerHandler(func(context.Context, string, json.RawMessage) error { return nil })
 
 	m.RegisterEndpoint(&InboundEndpoint{
 		Path:           "/hooks/bearer",
@@ -205,7 +206,7 @@ func TestHandleRequestBearerAuth(t *testing.T) {
 		Secret:         "my-token",
 	})
 
-	req, err := m.HandleRequest("/hooks/bearer", json.RawMessage(`{}`), map[string]string{"authorization": "Bearer my-token"}, "")
+	req, err := m.HandleRequest(context.Background(), "/hooks/bearer", json.RawMessage(`{}`), map[string]string{"authorization": "Bearer my-token"}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -213,7 +214,7 @@ func TestHandleRequestBearerAuth(t *testing.T) {
 		t.Fatalf("expected status=triggered, got %s", req.Status)
 	}
 
-	_, err = m.HandleRequest("/hooks/bearer", json.RawMessage(`{}`), map[string]string{"authorization": "Bearer wrong"}, "")
+	_, err = m.HandleRequest(context.Background(), "/hooks/bearer", json.RawMessage(`{}`), map[string]string{"authorization": "Bearer wrong"}, "")
 	if err == nil {
 		t.Fatal("expected auth error for wrong bearer token")
 	}
@@ -233,7 +234,7 @@ func TestHandleRequestInactiveEndpoint(t *testing.T) {
 	m.endpoints[ep.ID].Active = false
 	m.mu.Unlock()
 
-	_, err := m.HandleRequest("/hooks/inactive", json.RawMessage(`{}`), nil, "")
+	_, err := m.HandleRequest(context.Background(), "/hooks/inactive", json.RawMessage(`{}`), nil, "")
 	if err == nil {
 		t.Fatal("expected error for inactive endpoint")
 	}
@@ -243,7 +244,7 @@ func TestHandleRequestTransform(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
 
 	var received json.RawMessage
-	m.SetTriggerHandler(func(_ string, payload json.RawMessage) error {
+	m.SetTriggerHandler(func(_ context.Context, _ string, payload json.RawMessage) error {
 		received = payload
 		return nil
 	})
@@ -255,7 +256,7 @@ func TestHandleRequestTransform(t *testing.T) {
 	})
 
 	payload := json.RawMessage(`{"nested":{"inner":"value"},"other":"data"}`)
-	_, err := m.HandleRequest("/hooks/transform", payload, nil, "")
+	_, err := m.HandleRequest(context.Background(), "/hooks/transform", payload, nil, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -272,7 +273,7 @@ func TestHandleRequestTransform(t *testing.T) {
 func TestHandleRequestNotFound(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
 
-	_, err := m.HandleRequest("/nonexistent", json.RawMessage(`{}`), nil, "")
+	_, err := m.HandleRequest(context.Background(), "/nonexistent", json.RawMessage(`{}`), nil, "")
 	if err == nil {
 		t.Fatal("expected error for nonexistent path")
 	}
@@ -280,13 +281,13 @@ func TestHandleRequestNotFound(t *testing.T) {
 
 func TestRequestLog(t *testing.T) {
 	m := NewInboundWebhookManager(testInboundLogger())
-	m.SetTriggerHandler(func(string, json.RawMessage) error { return nil })
+	m.SetTriggerHandler(func(context.Context, string, json.RawMessage) error { return nil })
 
 	ep := &InboundEndpoint{Path: "/hooks/log", TargetWorkflow: "wf"}
 	m.RegisterEndpoint(ep)
 
-	m.HandleRequest("/hooks/log", json.RawMessage(`{"a":1}`), nil, "10.0.0.1")
-	m.HandleRequest("/hooks/log", json.RawMessage(`{"b":2}`), nil, "10.0.0.2")
+	m.HandleRequest(context.Background(), "/hooks/log", json.RawMessage(`{"a":1}`), nil, "10.0.0.1")
+	m.HandleRequest(context.Background(), "/hooks/log", json.RawMessage(`{"b":2}`), nil, "10.0.0.2")
 
 	log := m.GetRequestLog()
 	if len(log) != 2 {

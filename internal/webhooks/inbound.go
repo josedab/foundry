@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -56,7 +57,7 @@ type InboundWebhookManager struct {
 	pathIndex map[string]string           // path → endpoint id
 	requests  []InboundRequest
 	logger    *slog.Logger
-	onTrigger func(workflowID string, payload json.RawMessage) error
+	onTrigger func(ctx context.Context, workflowID string, payload json.RawMessage) error
 }
 
 // NewInboundWebhookManager creates a new inbound webhook manager.
@@ -70,7 +71,7 @@ func NewInboundWebhookManager(logger *slog.Logger) *InboundWebhookManager {
 }
 
 // SetTriggerHandler sets the callback invoked when an inbound webhook triggers a workflow.
-func (m *InboundWebhookManager) SetTriggerHandler(fn func(workflowID string, payload json.RawMessage) error) {
+func (m *InboundWebhookManager) SetTriggerHandler(fn func(ctx context.Context, workflowID string, payload json.RawMessage) error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onTrigger = fn
@@ -182,7 +183,7 @@ func (m *InboundWebhookManager) CreateEndpoint(path, targetWorkflow string, auth
 }
 
 // HandleRequest processes an incoming webhook request, validates auth, and triggers the workflow.
-func (m *InboundWebhookManager) HandleRequest(path string, payload json.RawMessage, headers map[string]string, sourceIP string) (*InboundRequest, error) {
+func (m *InboundWebhookManager) HandleRequest(ctx context.Context, path string, payload json.RawMessage, headers map[string]string, sourceIP string) (*InboundRequest, error) {
 	ep, err := m.GetEndpointByPath(path)
 	if err != nil {
 		return nil, fmt.Errorf("handling inbound request: %w", err)
@@ -235,7 +236,7 @@ func (m *InboundWebhookManager) HandleRequest(path string, payload json.RawMessa
 	m.mu.RUnlock()
 
 	if trigger != nil {
-		if err := trigger(ep.TargetWorkflow, transformed); err != nil {
+		if err := trigger(ctx, ep.TargetWorkflow, transformed); err != nil {
 			req.Status = "rejected"
 			req.Error = err.Error()
 			m.recordRequest(req)

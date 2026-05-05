@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"testing"
@@ -62,7 +63,7 @@ func TestTriggerManager_ProcessEvent(t *testing.T) {
 	tm := NewTriggerManager(slog.Default())
 
 	var executedWorkflow string
-	tm.SetExecutionCallback(func(workflowID string, input json.RawMessage) error {
+	tm.SetExecutionCallback(func(_ context.Context, workflowID string, input json.RawMessage) error {
 		executedWorkflow = workflowID
 		return nil
 	})
@@ -101,7 +102,7 @@ func TestTriggerManager_ProcessEvent_NoMatch(t *testing.T) {
 func TestTriggerManager_Stats(t *testing.T) {
 	tm := NewTriggerManager(slog.Default())
 
-	tm.SetExecutionCallback(func(string, json.RawMessage) error { return nil })
+	tm.SetExecutionCallback(func(context.Context, string, json.RawMessage) error { return nil })
 
 	tm.RegisterTrigger(TriggerConfig{
 		Source:     TriggerWebhook,
