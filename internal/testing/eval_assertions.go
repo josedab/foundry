@@ -134,8 +134,7 @@ type StepCoverage struct {
 func ComputeCoverage(suiteResults []*SuiteResult, totalSteps []string) CoverageReport {
 	tested := make(map[string]int)
 	for _, suite := range suiteResults {
-		for _, tc := range suite.Tests {
-			_ = tc // Each test case exercises all steps in the workflow
+		for range suite.Tests {
 			for _, stepID := range totalSteps {
 				tested[stepID]++
 			}
