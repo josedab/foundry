@@ -112,7 +112,9 @@ func (s *RESTServer) runWorkflow(w http.ResponseWriter, r *http.Request) {
 
 	// Record usage event for cloud tenants
 	if tenantID != "" {
-		_, _ = s.metering.RecordEvent(r.Context(), tenantID, cloud.UsageTypeAPICalls, 1, workflowID)
+		if _, err := s.metering.RecordEvent(r.Context(), tenantID, cloud.UsageTypeAPICalls, 1, workflowID); err != nil {
+			s.logger.Warn("failed to record metering event", slog.String("tenant_id", tenantID), slog.String("error", err.Error()))
+		}
 	}
 
 	writeJSON(w, http.StatusCreated, exec)

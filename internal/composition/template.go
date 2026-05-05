@@ -120,7 +120,9 @@ func (sl *StepLibrary) registerBuiltins() {
 				Config: map[string]interface{}{"metrics": []interface{}{"bleu", "rouge"}}}},
 	}
 	for i := range builtins {
-		_ = sl.Register(&builtins[i])
+		if err := sl.Register(&builtins[i]); err != nil {
+			slog.Warn("failed to register builtin step", slog.String("name", builtins[i].Name), slog.String("error", err.Error()))
+		}
 	}
 }
 

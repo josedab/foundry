@@ -248,23 +248,27 @@ func (rq *ReviewQueue) ProcessEscalations(ctx context.Context) int {
 		elapsed := now.Sub(req.CreatedAt)
 
 		if elapsed >= rq.slaConfig.AutoRejectAfter {
-			_ = rq.queue.Decide(ctx, &ApprovalDecision{
+			if err := rq.queue.Decide(ctx, &ApprovalDecision{
 				RequestID:  req.ID,
 				ReviewerID: "system",
 				Action:     ActionReject,
 				Comment:    "Auto-rejected: SLA breached",
-			})
+			}); err != nil {
+				rq.logger.Warn("failed to auto-reject request", slog.String("request_id", req.ID), slog.String("error", err.Error()))
+			}
 			count++
 			continue
 		}
 
 		if elapsed >= rq.slaConfig.AutoEscalateAfter && req.Status == StatusPending {
-			_ = rq.queue.Decide(ctx, &ApprovalDecision{
+			if err := rq.queue.Decide(ctx, &ApprovalDecision{
 				RequestID:  req.ID,
 				ReviewerID: "system",
 				Action:     ActionEscalate,
 				Comment:    "Auto-escalated: SLA threshold exceeded",
-			})
+			}); err != nil {
+				rq.logger.Warn("failed to auto-escalate request", slog.String("request_id", req.ID), slog.String("error", err.Error()))
+			}
 			count++
 		}
 	}

@@ -264,7 +264,9 @@ func (tm *TriggerManager) addToBatch(trigger *Trigger, payload json.RawMessage) 
 			if !ok {
 				return
 			}
-			_, _ = tm.flushBatchLocked(t)
+			if _, err := tm.flushBatchLocked(t); err != nil {
+				tm.logger.Warn("failed to flush batch", slog.String("trigger_id", triggerID), slog.String("error", err.Error()))
+			}
 		})
 	}
 

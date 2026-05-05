@@ -132,7 +132,9 @@ func (r *Registry) Resolve(ctx context.Context, ref ComponentRef) (*Component, e
 		return nil, fmt.Errorf("component %s@%s not found: %w", ref.Name, version, err)
 	}
 
-	_ = r.store.IncrementDownloads(ctx, comp.ID)
+	if err := r.store.IncrementDownloads(ctx, comp.ID); err != nil {
+		r.logger.Warn("failed to increment downloads", slog.String("component_id", comp.ID), slog.String("error", err.Error()))
+	}
 	return comp, nil
 }
 
