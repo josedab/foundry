@@ -403,3 +403,72 @@ func TestLoad_InvalidDuration(t *testing.T) {
 		t.Fatal("expected error for invalid duration")
 	}
 }
+
+func TestLoad_RejectsOutOfRangePort(t *testing.T) {
+	os.Setenv("FOUNDRY_HTTP_PORT", "99999")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_HTTP_PORT") })
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for out-of-range port")
+	}
+}
+
+func TestLoad_RejectsInvalidWorkerCount(t *testing.T) {
+	os.Setenv("FOUNDRY_INFERENCE_WORKERS", "0")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_INFERENCE_WORKERS") })
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for zero workers")
+	}
+}
+
+func TestLoad_RejectsInvalidLogLevel(t *testing.T) {
+	os.Setenv("FOUNDRY_LOG_LEVEL", "verbose")
+	t.Cleanup(func() { os.Unsetenv("FOUNDRY_LOG_LEVEL") })
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for invalid log level")
+	}
+}
+
+func TestIndexOf_NotFound(t *testing.T) {
+	result := indexOf("no-equals-sign", '=')
+	if result != -1 {
+		t.Errorf("expected -1, got %d", result)
+	}
+}
+
+func TestValidate_RejectsHumanApprovalWorkersOutOfRange(t *testing.T) {
+	cfg := &Config{
+		HTTPPort:             8080,
+		GRPCPort:             9090,
+		InferenceWorkers:     2,
+		IOWorkers:            4,
+		CPUWorkers:           2,
+		HumanApprovalWorkers: 1001,
+		ShutdownTimeout:      30 * time.Second,
+		LogLevel:             "info",
+	}
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for HumanApprovalWorkers 1001")
+	}
+}
+
+func TestValidate_RejectsCPUWorkersOutOfRange(t *testing.T) {
+	cfg := &Config{
+		HTTPPort:             8080,
+		GRPCPort:             9090,
+		InferenceWorkers:     2,
+		IOWorkers:            4,
+		CPUWorkers:           0,
+		HumanApprovalWorkers: 1,
+		ShutdownTimeout:      30 * time.Second,
+		LogLevel:             "info",
+	}
+	if err := cfg.validate(); err == nil {
+		t.Error("expected error for CPUWorkers 0")
+	}
+}
