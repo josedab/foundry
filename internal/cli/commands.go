@@ -268,11 +268,10 @@ func runCost(args []string) error {
 func runLogs(args []string) error {
 	server := "http://localhost:8080"
 	execID, _ := ParseFlag(args, "--execution-id")
-	s, rest := ParseFlag(args, "--server")
+	s, _ := ParseFlag(args, "--server")
 	if s != "" {
 		server = s
 	}
-	_ = rest
 
 	if execID == "" {
 		return fmt.Errorf("usage: foundry logs --execution-id <id> [--server <url>]")
