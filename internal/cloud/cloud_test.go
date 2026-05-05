@@ -224,3 +224,177 @@ func TestPlanLimits(t *testing.T) {
 		t.Errorf("free should have 5 workflows, got %d", limits.MaxWorkflows)
 	}
 }
+
+func TestDefaultPlanLimits_AllPlans(t *testing.T) {
+	plans := []Plan{PlanFree, PlanStarter, PlanPro, PlanEnterprise}
+	for _, p := range plans {
+		limits := DefaultPlanLimits(p)
+		if limits.IncludedExecutions <= 0 {
+			t.Errorf("plan %s: expected positive included executions", p)
+		}
+	}
+
+	// Unknown plan defaults to free
+	limits := DefaultPlanLimits(Plan("unknown"))
+	freeLimits := DefaultPlanLimits(PlanFree)
+	if limits.MaxWorkflows != freeLimits.MaxWorkflows {
+		t.Errorf("unknown plan should default to free limits")
+	}
+}
+
+func TestTeamMembers_DuplicateEmail(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanPro)
+
+	_, err := cp.AddTeamMember(ctx, tenant.ID, "alice@example.com", "Alice", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Adding same email again is allowed (no uniqueness constraint in ControlPlane)
+	_, err = cp.AddTeamMember(ctx, tenant.ID, "alice@example.com", "Alice 2", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	members, _ := cp.ListTeamMembers(ctx, tenant.ID)
+	if len(members) != 2 {
+		t.Errorf("expected 2 members, got %d", len(members))
+	}
+}
+
+func TestTeamMembers_NonexistentTenant(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	_, err := cp.AddTeamMember(context.Background(), "nonexistent", "a@b.com", "A", "member")
+	if err == nil {
+		t.Error("expected error for nonexistent tenant")
+	}
+}
+
+func TestTeamMembers_Empty(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanFree)
+
+	members, err := cp.ListTeamMembers(ctx, tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 0 {
+		t.Errorf("expected 0 members, got %d", len(members))
+	}
+}
+
+func TestTeamMembers_PlanLimit(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanFree) // max 1 member
+
+	_, err := cp.AddTeamMember(ctx, tenant.ID, "a@b.com", "A", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = cp.AddTeamMember(ctx, tenant.ID, "b@b.com", "B", "member")
+	if err == nil {
+		t.Error("expected error for exceeding member limit")
+	}
+}
+
+func TestUsageSummary_DateFilter(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanStarter)
+
+	_ = cp.RecordUsage(ctx, tenant.ID, "wf-1", "exec-1", 0.05, 1000, 3)
+
+	// Future range should have no results
+	futureFrom := time.Now().UTC().Add(24 * time.Hour)
+	futureTo := futureFrom.Add(24 * time.Hour)
+	summary, _ := cp.GetUsageSummary(ctx, tenant.ID, futureFrom, futureTo)
+	if summary.TotalExecutions != 0 {
+		t.Errorf("expected 0 executions in future range, got %d", summary.TotalExecutions)
+	}
+}
+
+func TestCheckRateLimit_UnderLimit(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanFree) // 100/day
+
+	_ = cp.RecordUsage(ctx, tenant.ID, "wf-1", "exec-1", 0.01, 100, 1)
+
+	err := cp.CheckRateLimit(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("expected no error with 1/100 usage: %v", err)
+	}
+}
+
+func TestCheckRateLimit_NonexistentTenant(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	err := cp.CheckRateLimit(context.Background(), "nonexistent")
+	if err == nil {
+		t.Error("expected error for nonexistent tenant")
+	}
+}
+
+func TestDeploy_NonexistentTenant(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	_, err := cp.Deploy(context.Background(), "nonexistent", "wf-1", "v1", "us-east-1")
+	if err == nil {
+		t.Error("expected error for nonexistent tenant")
+	}
+}
+
+func TestListDeployments_Empty(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	deps, err := cp.ListDeployments(context.Background(), "nonexistent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deps) != 0 {
+		t.Errorf("expected 0 deployments, got %d", len(deps))
+	}
+}
+
+func TestScaleDeployment_Negative(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanPro)
+	dep, _ := cp.Deploy(ctx, tenant.ID, "wf-1", "v1", "us-east-1")
+
+	err := cp.ScaleDeployment(ctx, tenant.ID, dep.ID, -1)
+	if err == nil {
+		t.Error("expected error for negative replicas")
+	}
+}
+
+func TestScaleDeployment_Zero(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanPro)
+	dep, _ := cp.Deploy(ctx, tenant.ID, "wf-1", "v1", "us-east-1")
+
+	err := cp.ScaleDeployment(ctx, tenant.ID, dep.ID, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Verify status changed to stopped
+	deps, _ := cp.ListDeployments(ctx, tenant.ID)
+	if deps[0].Status != "stopped" {
+		t.Errorf("expected stopped, got %s", deps[0].Status)
+	}
+}
+
+func TestScaleDeployment_NotFound(t *testing.T) {
+	cp := NewControlPlane(slog.Default())
+	ctx := context.Background()
+	tenant, _ := cp.CreateTenant(ctx, "Test", PlanPro)
+
+	err := cp.ScaleDeployment(ctx, tenant.ID, "nonexistent", 5)
+	if err == nil {
+		t.Error("expected error for missing deployment")
+	}
+}
