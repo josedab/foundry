@@ -742,6 +742,7 @@ foundry/
 │   ├── choreography/     # Event-driven workflow communication (saga pattern)
 │   ├── cli/              # Command-line interface
 │   ├── cloud/            # Foundry Cloud SaaS control plane
+│   ├── collaboration/    # Real-time multi-user collaboration
 │   ├── compliance/       # PII detection & regulatory audit trails
 │   ├── composition/      # Reusable, parameterized workflow templates
 │   ├── config/           # Configuration loading
@@ -776,6 +777,7 @@ foundry/
 │   ├── optimizer/        # AI-powered workflow optimization
 │   ├── parser/           # YAML workflow parser & validator
 │   ├── plugin/           # WASM-based plugin system
+│   ├── protocols/        # Agent protocols (A2A, MCP)
 │   ├── prompt/           # Prompt engineering workspace
 │   ├── ratelimit/        # Per-provider rate limiting & circuit breaking
 │   ├── region/           # Multi-region execution & data residency
@@ -805,6 +807,16 @@ foundry/
 > **Deep dive:** See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle, state machines, and sequence diagrams.
 
 ## Documentation
+
+### SDK Compatibility
+
+| SDK | Version | Foundry Server | Status |
+|-----|---------|----------------|--------|
+| **Go** (`pkg/sdk`) | `0.1.x` | `0.1.x` | ✅ Supported |
+| **Python** (`sdks/python`) | `0.1.x` | `0.1.x` | ✅ Supported |
+| **TypeScript** (`sdks/typescript`) | `0.1.x` | `0.1.x` | ✅ Supported |
+
+> All SDKs are versioned in lockstep with the server during the `0.x` series. After `1.0`, each SDK will follow its own semver cycle with documented minimum server version requirements.
 
 Full documentation is available in the [`website/docs/`](website/docs/) directory and on the documentation site:
 
