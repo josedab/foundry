@@ -8,7 +8,7 @@ tags: [announcement, architecture]
 
 We're excited to introduce **Foundry** — an open-source, AI-native workflow orchestration engine built for the agentic era.
 
-<!-- truncate -->
+{/* truncate */}
 
 ## Why We Built Foundry
 
