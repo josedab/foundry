@@ -13,7 +13,7 @@ dependencies = [
     "httpx>=0.25.0",
     "pyyaml>=6.0",
     "click>=8.0",
-    "rich>=13.0",
+    "rich>=15.0.0",
 ]
 
 [project.optional-dependencies]
