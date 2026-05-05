@@ -84,6 +84,16 @@ func (vd *VisualDebugger) Engine() *Engine {
 	return vd.engine
 }
 
+// Debugger returns the underlying debugger for breakpoints and state inspection.
+func (vd *VisualDebugger) Debugger() *Debugger {
+	return vd.debugger
+}
+
+// CheckpointMgr returns the underlying checkpoint manager.
+func (vd *VisualDebugger) CheckpointMgr() *CheckpointManager {
+	return vd.checkpoint
+}
+
 // BuildDAGLayout constructs a DAGLayout from the execution timeline.
 func (vd *VisualDebugger) BuildDAGLayout(ctx context.Context, executionID string) (*DAGLayout, error) {
 	vd.mu.RLock()
