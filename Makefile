@@ -39,6 +39,7 @@ fmt: ## Format code with gofmt and goimports
 
 clean: ## Remove build artifacts, coverage files, and dev database
 	rm -rf bin/ foundry sdk coverage.out coverage.html coverage_analysis.out foundry.db
+	rm -f *.test
 
 test-one: ## Run a single test (usage: make test-one RUN=TestName PKG=./path)
 	$(GO) test -race -count=1 -run $(RUN) $(PKG)
