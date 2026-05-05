@@ -1,3 +1,6 @@
+// Package main is the entry point for the Foundry server. It starts
+// the HTTP and gRPC servers, initializes the execution engine, worker
+// pools, LLM provider registry, and protocol handlers (A2A, MCP).
 package main
 
 import (
