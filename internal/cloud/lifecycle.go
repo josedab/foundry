@@ -283,6 +283,7 @@ func NewAutoScaleWebhook(scaler *AutoScaler, cp *ControlPlane, logger *slog.Logg
 
 // HandleMetrics receives metrics and evaluates scaling decisions.
 func (asw *AutoScaleWebhook) HandleMetrics(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, cloudMaxBodySize)
 	var req struct {
 		TenantID     string  `json:"tenant_id"`
 		DeploymentID string  `json:"deployment_id"`
@@ -297,7 +298,8 @@ func (asw *AutoScaleWebhook) HandleMetrics(w http.ResponseWriter, r *http.Reques
 	desired := asw.scaler.Evaluate(req.DeploymentID, req.Replicas, req.CPUPercent)
 	if desired != req.Replicas {
 		if err := asw.controlPlane.ScaleDeployment(r.Context(), req.TenantID, req.DeploymentID, desired); err != nil {
-			writeCloudError(w, http.StatusInternalServerError, err.Error())
+			asw.logger.Error("failed to scale deployment", slog.String("deployment_id", req.DeploymentID), slog.String("error", err.Error()))
+			writeCloudError(w, http.StatusInternalServerError, "failed to scale deployment")
 			return
 		}
 		asw.logger.Info("auto-scaled deployment",
@@ -354,6 +356,7 @@ func (h *CloudAPIHandler) HandleHealth(w http.ResponseWriter, r *http.Request) {
 
 // HandleOnboard handles tenant onboarding via HTTP.
 func (h *CloudAPIHandler) HandleOnboard(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, cloudMaxBodySize)
 	var req struct {
 		Name      string `json:"name"`
 		Email     string `json:"email"`
@@ -376,7 +379,8 @@ func (h *CloudAPIHandler) HandleOnboard(w http.ResponseWriter, r *http.Request) 
 	tlm := NewTenantLifecycleManager(h.controlPlane, h.billing, h.dataPlane, h.keyManager, h.logger)
 	tenant, apiKey, err := tlm.Onboard(r.Context(), req.Name, req.Email, req.OwnerName, Plan(req.Plan), req.Region)
 	if err != nil {
-		writeCloudError(w, http.StatusInternalServerError, err.Error())
+		h.logger.Error("failed to onboard tenant", slog.String("error", err.Error()))
+		writeCloudError(w, http.StatusInternalServerError, "failed to onboard tenant")
 		return
 	}
 

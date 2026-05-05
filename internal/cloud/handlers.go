@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const cloudMaxBodySize = 1 << 20 // 1MB
+
 // CloudAPIHandler provides HTTP handlers for cloud management APIs.
 type CloudAPIHandler struct {
 	controlPlane *ControlPlane
@@ -30,6 +32,7 @@ func NewCloudAPIHandler(cp *ControlPlane, bp *BillingPortal, dp *DataPlane, km *
 
 // HandleCreateTenant handles tenant creation via HTTP.
 func (h *CloudAPIHandler) HandleCreateTenant(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, cloudMaxBodySize)
 	var req struct {
 		Name string `json:"name"`
 		Plan string `json:"plan"`
@@ -48,7 +51,8 @@ func (h *CloudAPIHandler) HandleCreateTenant(w http.ResponseWriter, r *http.Requ
 
 	tenant, err := h.controlPlane.CreateTenant(r.Context(), req.Name, Plan(req.Plan))
 	if err != nil {
-		writeCloudError(w, http.StatusInternalServerError, err.Error())
+		h.logger.Error("failed to create tenant", slog.String("error", err.Error()))
+		writeCloudError(w, http.StatusInternalServerError, "failed to create tenant")
 		return
 	}
 
@@ -110,7 +114,7 @@ func TenantMiddleware(km *APIKeyManager) func(http.Handler) http.Handler {
 			apiKey := strings.TrimPrefix(authHeader, "Bearer ")
 			entry, err := km.ValidateKey(r.Context(), apiKey)
 			if err != nil {
-				writeCloudError(w, http.StatusUnauthorized, err.Error())
+				writeCloudError(w, http.StatusUnauthorized, "invalid API key")
 				return
 			}
 
