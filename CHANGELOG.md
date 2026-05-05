@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Note:** Versions 0.3.0–0.5.0 below represent development milestones with target dates.
+> No tagged releases have been published yet. See [GitHub Releases](https://github.com/foundry-ai/foundry/releases) for official releases.
+
 ### Added
 - Natural language workflow builder (`internal/nlworkflow/`)
 - WASM-based plugin architecture (`internal/plugin/`)
