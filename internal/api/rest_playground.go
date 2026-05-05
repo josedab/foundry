@@ -1,0 +1,396 @@
+package api
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/foundry-ai/foundry/internal/prompt"
+)
+
+// ── Workspace CRUD ───────────────────────────────────────────────────────────
+
+func (s *RESTServer) playgroundCreateWorkspace(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		OwnerID string `json:"owner_id"`
+		Name    string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" || req.Name == "" {
+		writeError(w, r, http.StatusBadRequest, "owner_id and name are required")
+		return
+	}
+
+	ws, err := s.playgroundService.IDE().CreateWorkspace(req.OwnerID, req.Name)
+	if err != nil {
+		s.logError(r, "failed to create workspace", slog.String("error", err.Error()))
+		s.writeInternalError(w, r, "failed to create workspace", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, ws)
+}
+
+func (s *RESTServer) playgroundListWorkspaces(w http.ResponseWriter, r *http.Request) {
+	ownerID := r.URL.Query().Get("owner_id")
+	workspaces := s.playgroundService.IDE().ListWorkspaces(ownerID)
+	if workspaces == nil {
+		workspaces = []*prompt.Workspace{}
+	}
+	writeJSON(w, http.StatusOK, workspaces)
+}
+
+func (s *RESTServer) playgroundGetWorkspace(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ws, err := s.playgroundService.IDE().GetWorkspace(id)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ws)
+}
+
+func (s *RESTServer) playgroundDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := s.playgroundService.IDE().DeleteWorkspace(id); err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+}
+
+// ── Session management ───────────────────────────────────────────────────────
+
+func (s *RESTServer) playgroundCreateSession(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "id")
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		TemplateID string `json:"template_id"`
+		Content    string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "content is required")
+		return
+	}
+
+	sess, err := s.playgroundService.IDE().CreateSession(wsID, req.TemplateID, req.Content)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, sess)
+}
+
+func (s *RESTServer) playgroundGetSession(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "wsId")
+	sessID := chi.URLParam(r, "sessId")
+	sess, err := s.playgroundService.IDE().GetSession(wsID, sessID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+func (s *RESTServer) playgroundApplyEdit(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "wsId")
+	sessID := chi.URLParam(r, "sessId")
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "content is required")
+		return
+	}
+
+	entry, err := s.playgroundService.IDE().ApplyEdit(wsID, sessID, req.Content)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, entry)
+}
+
+func (s *RESTServer) playgroundUndo(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "wsId")
+	sessID := chi.URLParam(r, "sessId")
+	entry, err := s.playgroundService.IDE().Undo(wsID, sessID)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, entry)
+}
+
+func (s *RESTServer) playgroundRedo(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "wsId")
+	sessID := chi.URLParam(r, "sessId")
+	entry, err := s.playgroundService.IDE().Redo(wsID, sessID)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, entry)
+}
+
+// ── Preview / Live test / Compare ────────────────────────────────────────────
+
+func (s *RESTServer) playgroundPreview(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req prompt.PreviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "content is required")
+		return
+	}
+
+	result, err := s.playgroundService.IDE().PreviewPrompt(req)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *RESTServer) playgroundLiveTest(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req prompt.LiveTestRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" || req.Model == "" {
+		writeError(w, r, http.StatusBadRequest, "content and model are required")
+		return
+	}
+
+	result, err := s.playgroundService.LiveTest(req)
+	if err != nil {
+		s.logError(r, "live test failed", slog.String("error", err.Error()))
+		s.writeInternalError(w, r, "live test failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *RESTServer) playgroundCompare(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Content   string            `json:"content"`
+		Variables map[string]string `json:"variables,omitempty"`
+		Models    []string          `json:"models"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" || len(req.Models) == 0 {
+		writeError(w, r, http.StatusBadRequest, "content and models are required")
+		return
+	}
+
+	results, err := s.playgroundService.CompareModels(req.Content, req.Variables, req.Models)
+	if err != nil {
+		s.logError(r, "model comparison failed", slog.String("error", err.Error()))
+		s.writeInternalError(w, r, "model comparison failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (s *RESTServer) playgroundLint(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "content is required")
+		return
+	}
+
+	result := s.playgroundService.IDE().LintPrompt(req.Content)
+	writeJSON(w, http.StatusOK, result)
+}
+
+// ── Collaboration ────────────────────────────────────────────────────────────
+
+func (s *RESTServer) playgroundCollabCreate(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	if err := hub.CreateSession(sessID); err != nil {
+		writeError(w, r, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"session_id": sessID})
+}
+
+func (s *RESTServer) playgroundCollabJoin(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Name string `json:"name"`
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Name == "" || req.Role == "" {
+		writeError(w, r, http.StatusBadRequest, "name and role are required")
+		return
+	}
+
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	collab, err := hub.JoinSession(sessID, req.Name, req.Role)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, collab)
+}
+
+func (s *RESTServer) playgroundCollabMembers(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	members, err := hub.ListCollaborators(sessID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, members)
+}
+
+func (s *RESTServer) playgroundCollabAddComment(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		AuthorID string `json:"author_id"`
+		Content  string `json:"content"`
+		Position int    `json:"position"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "content is required")
+		return
+	}
+
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	comment, err := hub.AddComment(sessID, req.AuthorID, req.Content, req.Position)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, comment)
+}
+
+func (s *RESTServer) playgroundCollabListComments(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	comments, err := hub.ListComments(sessID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, comments)
+}
+
+func (s *RESTServer) playgroundCollabResolveComment(w http.ResponseWriter, r *http.Request) {
+	sessID := chi.URLParam(r, "sessId")
+	commentID := chi.URLParam(r, "commentId")
+	hub := s.playgroundService.IDE().GetCollaborationHub()
+	if err := hub.ResolveComment(sessID, commentID); err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+}
+
+// ── Templates & Experiments ──────────────────────────────────────────────────
+
+func (s *RESTServer) playgroundRegisterTemplate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Name     string            `json:"name"`
+		Content  string            `json:"content"`
+		Metadata map[string]string `json:"metadata,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Name == "" || req.Content == "" {
+		writeError(w, r, http.StatusBadRequest, "name and content are required")
+		return
+	}
+
+	tmpl, err := s.playgroundService.IDE().GetRegistry().RegisterTemplate(req.Name, req.Content, req.Metadata)
+	if err != nil {
+		s.logError(r, "failed to register template", slog.String("error", err.Error()))
+		s.writeInternalError(w, r, "failed to register template", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, tmpl)
+}
+
+func (s *RESTServer) playgroundListTemplates(w http.ResponseWriter, r *http.Request) {
+	names := s.playgroundService.IDE().GetRegistry().ListTemplates()
+	writeJSON(w, http.StatusOK, names)
+}
+
+func (s *RESTServer) playgroundCreateExperiment(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	var req struct {
+		Name        string           `json:"name"`
+		Description string           `json:"description"`
+		Variants    []prompt.Variant `json:"variants"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Name == "" || len(req.Variants) == 0 {
+		writeError(w, r, http.StatusBadRequest, "name and variants are required")
+		return
+	}
+
+	exp, err := s.playgroundService.IDE().GetRegistry().CreateExperiment(req.Name, req.Description, req.Variants)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, exp)
+}
+
+func (s *RESTServer) playgroundGetExperiment(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	exp, err := s.playgroundService.IDE().GetRegistry().GetExperiment(id)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
