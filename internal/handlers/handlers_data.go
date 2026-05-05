@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"text/template"
+	"html/template"
 
 	"github.com/foundry-ai/foundry/internal/configutil"
 	"github.com/foundry-ai/foundry/internal/model"
