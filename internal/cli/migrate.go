@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/foundry-ai/foundry/internal/importbridge"
 	"github.com/foundry-ai/foundry/internal/migrate"
 )
 
@@ -25,6 +26,18 @@ func init() {
 				Description: "Analyze directory for Temporal workflow compatibility",
 				Usage:       "<path>",
 				Run:         runMigrateAnalyze,
+			},
+			"convert": {
+				Name:        "convert",
+				Description: "Convert workflow definitions from any supported format",
+				Usage:       "--from <temporal|airflow|argo|github_actions> --source <path> [--validate]",
+				Run:         runMigrateConvert,
+			},
+			"validate": {
+				Name:        "validate",
+				Description: "Validate a migrated workflow for equivalence",
+				Usage:       "--from <format> --source <path> --target <foundry.yaml>",
+				Run:         runMigrateValidate,
 			},
 		},
 		Run: func(args []string) error {
@@ -145,5 +158,76 @@ func runMigrateAnalyze(args []string) error {
 		}
 	}
 
+	return nil
+}
+
+func runMigrateConvert(args []string) error {
+	fromFormat, _ := ParseFlag(args, "--from")
+	sourcePath, _ := ParseFlag(args, "--source")
+	validateFlag := false
+	for _, a := range args {
+		if a == "--validate" {
+			validateFlag = true
+		}
+	}
+
+	if fromFormat == "" || sourcePath == "" {
+		return fmt.Errorf("usage: foundry migrate convert --from <temporal|airflow|argo|github_actions> --source <path> [--validate]")
+	}
+
+	format := importbridge.SourceFormat(fromFormat)
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return fmt.Errorf("reading source: %w", err)
+	}
+
+	result, err := importbridge.MigrateWithValidation(format, data)
+	if err != nil {
+		return fmt.Errorf("migration failed: %w", err)
+	}
+
+	fmt.Print(importbridge.FormatMigrationReport(result))
+	fmt.Println("\n--- Generated Foundry YAML ---")
+	fmt.Println(result.FoundryYAML)
+
+	if validateFlag {
+		report, err := importbridge.ValidateEquivalence(format, data, result.FoundryYAML)
+		if err != nil {
+			fmt.Printf("\n⚠ Equivalence validation failed: %v\n", err)
+		} else {
+			fmt.Println("\n--- Equivalence Report ---")
+			fmt.Print(importbridge.FormatEquivalenceReport(report))
+		}
+	}
+
+	return nil
+}
+
+func runMigrateValidate(args []string) error {
+	fromFormat, _ := ParseFlag(args, "--from")
+	sourcePath, _ := ParseFlag(args, "--source")
+	targetPath, _ := ParseFlag(args, "--target")
+
+	if fromFormat == "" || sourcePath == "" || targetPath == "" {
+		return fmt.Errorf("usage: foundry migrate validate --from <format> --source <path> --target <foundry.yaml>")
+	}
+
+	sourceData, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return fmt.Errorf("reading source: %w", err)
+	}
+
+	targetData, err := os.ReadFile(targetPath)
+	if err != nil {
+		return fmt.Errorf("reading target: %w", err)
+	}
+
+	format := importbridge.SourceFormat(fromFormat)
+	report, err := importbridge.ValidateEquivalence(format, sourceData, string(targetData))
+	if err != nil {
+		return fmt.Errorf("validation failed: %w", err)
+	}
+
+	fmt.Print(importbridge.FormatEquivalenceReport(report))
 	return nil
 }
