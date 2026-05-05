@@ -20,6 +20,8 @@ const (
 	StepTypeEval          StepType = "eval"
 	StepTypeMemory        StepType = "memory"
 	StepTypeEnsemble      StepType = "ensemble"
+	StepTypeA2A           StepType = "a2a"
+	StepTypeMCP           StepType = "mcp"
 )
 
 // CostModel defines the cost parameters for a step.
