@@ -343,7 +343,7 @@ func (h *BuilderAPIHandler) HandleYAMLToGraph(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		writeStudioJSON(w, http.StatusOK, map[string]interface{}{
 			"valid":  false,
-			"errors": []string{err.Error()},
+			"errors": []string{"invalid YAML syntax"},
 		})
 		return
 	}
@@ -379,7 +379,7 @@ func (h *BuilderAPIHandler) HandleDeploy(w http.ResponseWriter, r *http.Request)
 
 	session, err := h.studio.GetSession(req.SessionID)
 	if err != nil {
-		writeStudioError(w, http.StatusNotFound, err.Error())
+		writeStudioError(w, http.StatusNotFound, "session not found")
 		return
 	}
 

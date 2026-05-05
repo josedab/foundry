@@ -300,12 +300,26 @@ func NewCollaborationAPIHandler(cm *CollaborationManager, logger *slog.Logger) *
 
 // HandleListQueue returns filtered approval queue items.
 func (h *CollaborationAPIHandler) HandleListQueue(w http.ResponseWriter, r *http.Request) {
+	sortBy := r.URL.Query().Get("sort_by")
+	switch sortBy {
+	case "", "created_at", "expires_at", "cost":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sort_by value"})
+		return
+	}
+	sortOrder := r.URL.Query().Get("sort_order")
+	switch sortOrder {
+	case "", "asc", "desc":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sort_order value"})
+		return
+	}
 	filter := QueueFilter{
 		Status:     r.URL.Query().Get("status"),
 		StepID:     r.URL.Query().Get("step_id"),
 		AssignedTo: r.URL.Query().Get("assigned_to"),
-		SortBy:     r.URL.Query().Get("sort_by"),
-		SortOrder:  r.URL.Query().Get("sort_order"),
+		SortBy:     sortBy,
+		SortOrder:  sortOrder,
 	}
 	items := h.cm.ListFiltered(r.Context(), filter)
 	writeJSON(w, http.StatusOK, items)
@@ -313,6 +327,7 @@ func (h *CollaborationAPIHandler) HandleListQueue(w http.ResponseWriter, r *http
 
 // HandleBulkAction processes bulk approve/reject/escalate.
 func (h *CollaborationAPIHandler) HandleBulkAction(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var bulk BulkAction
 	if err := json.NewDecoder(r.Body).Decode(&bulk); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
@@ -328,6 +343,7 @@ func (h *CollaborationAPIHandler) HandleBulkAction(w http.ResponseWriter, r *htt
 
 // HandleSubmitFeedback records structured feedback.
 func (h *CollaborationAPIHandler) HandleSubmitFeedback(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var feedback StructuredFeedback
 	if err := json.NewDecoder(r.Body).Decode(&feedback); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})

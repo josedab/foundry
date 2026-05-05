@@ -88,7 +88,7 @@ func (s *RESTServer) createTrigger(w http.ResponseWriter, r *http.Request) {
 
 	trigger, err := s.triggerManager.RegisterTrigger(config)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to register trigger")
 		return
 	}
 
@@ -113,7 +113,7 @@ func (s *RESTServer) removeTrigger(w http.ResponseWriter, r *http.Request) {
 
 	id := chi.URLParam(r, "id")
 	if err := s.triggerManager.RemoveTrigger(id); err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "trigger not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "removed"})
@@ -128,7 +128,7 @@ func (s *RESTServer) getTriggerEvents(w http.ResponseWriter, r *http.Request) {
 
 	id := chi.URLParam(r, "id")
 	if _, err := s.triggerManager.GetTrigger(id); err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "trigger not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.triggerManager.GetEventsByTrigger(id))
@@ -144,7 +144,7 @@ func (s *RESTServer) testTrigger(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	trigger, err := s.triggerManager.GetTrigger(id)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "trigger not found")
 		return
 	}
 
@@ -160,7 +160,7 @@ func (s *RESTServer) testTrigger(w http.ResponseWriter, r *http.Request) {
 
 	evt, err := s.triggerManager.ProcessEvent(string(trigger.Config.Source), req.Payload, req.Headers)
 	if err != nil {
-		writeError(w, r, http.StatusUnprocessableEntity, err.Error())
+		writeError(w, r, http.StatusUnprocessableEntity, "event processing failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, evt)
@@ -185,7 +185,7 @@ func (s *RESTServer) retryDLQEntry(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "eventId")
 	evt, err := s.triggerManager.RetryDLQEvent(eventID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "event not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, evt)

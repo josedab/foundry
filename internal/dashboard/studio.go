@@ -361,7 +361,7 @@ func (h *StudioAPIHandler) HandleGetSession(w http.ResponseWriter, r *http.Reque
 	}
 	session, err := h.studio.GetSession(sessionID)
 	if err != nil {
-		writeStudioError(w, http.StatusNotFound, err.Error())
+		writeStudioError(w, http.StatusNotFound, "session not found")
 		return
 	}
 	writeStudioJSON(w, http.StatusOK, session)
@@ -379,7 +379,7 @@ func (h *StudioAPIHandler) HandleUpdateGraph(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := h.studio.UpdateGraph(req.SessionID, req.Graph); err != nil {
-		writeStudioError(w, http.StatusNotFound, err.Error())
+		writeStudioError(w, http.StatusNotFound, "session not found")
 		return
 	}
 	writeStudioJSON(w, http.StatusOK, map[string]bool{"success": true})

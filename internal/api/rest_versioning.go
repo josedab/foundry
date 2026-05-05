@@ -32,7 +32,7 @@ func (s *RESTServer) storeVersion(w http.ResponseWriter, r *http.Request) {
 
 	wf, err := parser.Parse([]byte(req.Definition))
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "invalid workflow definition: "+err.Error())
+		writeError(w, r, http.StatusBadRequest, "invalid workflow definition")
 		return
 	}
 	wf.Name = req.Name

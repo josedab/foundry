@@ -52,7 +52,7 @@ func (s *RESTServer) playgroundGetWorkspace(w http.ResponseWriter, r *http.Reque
 	id := chi.URLParam(r, "id")
 	ws, err := s.playgroundService.IDE().GetWorkspace(id)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "workspace not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, ws)
@@ -62,7 +62,7 @@ func (s *RESTServer) playgroundGetWorkspace(w http.ResponseWriter, r *http.Reque
 func (s *RESTServer) playgroundDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.playgroundService.IDE().DeleteWorkspace(id); err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "workspace not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -89,7 +89,7 @@ func (s *RESTServer) playgroundCreateSession(w http.ResponseWriter, r *http.Requ
 
 	sess, err := s.playgroundService.IDE().CreateSession(wsID, req.TemplateID, req.Content)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to create session")
 		return
 	}
 	writeJSON(w, http.StatusCreated, sess)
@@ -101,7 +101,7 @@ func (s *RESTServer) playgroundGetSession(w http.ResponseWriter, r *http.Request
 	sessID := chi.URLParam(r, "sessId")
 	sess, err := s.playgroundService.IDE().GetSession(wsID, sessID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "session not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, sess)
@@ -126,7 +126,7 @@ func (s *RESTServer) playgroundApplyEdit(w http.ResponseWriter, r *http.Request)
 
 	entry, err := s.playgroundService.IDE().ApplyEdit(wsID, sessID, req.Content)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to apply edit")
 		return
 	}
 	writeJSON(w, http.StatusOK, entry)
@@ -138,7 +138,7 @@ func (s *RESTServer) playgroundUndo(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	entry, err := s.playgroundService.IDE().Undo(wsID, sessID)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "undo failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, entry)
@@ -150,7 +150,7 @@ func (s *RESTServer) playgroundRedo(w http.ResponseWriter, r *http.Request) {
 	sessID := chi.URLParam(r, "sessId")
 	entry, err := s.playgroundService.IDE().Redo(wsID, sessID)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "redo failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, entry)
@@ -173,7 +173,7 @@ func (s *RESTServer) playgroundPreview(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.playgroundService.IDE().PreviewPrompt(req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "preview failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -253,7 +253,7 @@ func (s *RESTServer) playgroundCollabCreate(w http.ResponseWriter, r *http.Reque
 	sessID := chi.URLParam(r, "sessId")
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	if err := hub.CreateSession(sessID); err != nil {
-		writeError(w, r, http.StatusConflict, err.Error())
+		writeError(w, r, http.StatusConflict, "session already exists")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"session_id": sessID})
@@ -279,7 +279,7 @@ func (s *RESTServer) playgroundCollabJoin(w http.ResponseWriter, r *http.Request
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	collab, err := hub.JoinSession(sessID, req.Name, req.Role)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to join session")
 		return
 	}
 	writeJSON(w, http.StatusOK, collab)
@@ -291,7 +291,7 @@ func (s *RESTServer) playgroundCollabMembers(w http.ResponseWriter, r *http.Requ
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	members, err := hub.ListCollaborators(sessID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "session not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, members)
@@ -318,7 +318,7 @@ func (s *RESTServer) playgroundCollabAddComment(w http.ResponseWriter, r *http.R
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	comment, err := hub.AddComment(sessID, req.AuthorID, req.Content, req.Position)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to add comment")
 		return
 	}
 	writeJSON(w, http.StatusCreated, comment)
@@ -330,7 +330,7 @@ func (s *RESTServer) playgroundCollabListComments(w http.ResponseWriter, r *http
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	comments, err := hub.ListComments(sessID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "session not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, comments)
@@ -342,7 +342,7 @@ func (s *RESTServer) playgroundCollabResolveComment(w http.ResponseWriter, r *ht
 	commentID := chi.URLParam(r, "commentId")
 	hub := s.playgroundService.IDE().GetCollaborationHub()
 	if err := hub.ResolveComment(sessID, commentID); err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "comment not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -401,7 +401,7 @@ func (s *RESTServer) playgroundCreateExperiment(w http.ResponseWriter, r *http.R
 
 	exp, err := s.playgroundService.IDE().GetRegistry().CreateExperiment(req.Name, req.Description, req.Variants)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to create experiment")
 		return
 	}
 	writeJSON(w, http.StatusCreated, exp)
@@ -412,7 +412,7 @@ func (s *RESTServer) playgroundGetExperiment(w http.ResponseWriter, r *http.Requ
 	id := chi.URLParam(r, "id")
 	exp, err := s.playgroundService.IDE().GetRegistry().GetExperiment(id)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "experiment not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, exp)

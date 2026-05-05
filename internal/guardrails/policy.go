@@ -512,7 +512,7 @@ func (h *PolicyAPIHandler) HandleEvaluatePolicy(w http.ResponseWriter, r *http.R
 	}
 	result, err := h.engine.Evaluate(r.Context(), req.PolicyName, req.Data, req.StepType, req.ExecutionID, req.StepID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		http.Error(w, "policy not found", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

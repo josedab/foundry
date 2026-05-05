@@ -179,7 +179,7 @@ func (s *RESTServer) addTemplateReview(w http.ResponseWriter, r *http.Request) {
 
 	review, err := s.communityHub.AddReview(r.Context(), id, req.UserID, req.Rating, req.Comment)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to add review")
 		return
 	}
 	writeJSON(w, http.StatusCreated, review)
@@ -221,7 +221,7 @@ func (s *RESTServer) forkMarketplaceTemplate(w http.ResponseWriter, r *http.Requ
 
 	forked, err := s.communityHub.ForkTemplate(r.Context(), id, req.UserID, req.NewName)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to fork template")
 		return
 	}
 	writeJSON(w, http.StatusCreated, forked)
