@@ -6,6 +6,7 @@ name: human-approval
 version: "1.0"
 description: Content generation with mandatory human approval gate
 
+# Total cost budget for research + content generation + publishing.
 cost_budget: 3.00
 
 steps:
@@ -14,7 +15,7 @@ steps:
     type: io
     handler: web.search
     config:
-      query: "{{topic}}"
+      query: "{{topic}}"             # Resolved from workflow input
       max_results: 10
     timeout: 30s
     retry_policy:
@@ -32,7 +33,7 @@ steps:
     config:
       model: gpt-4o
       system_prompt: "Write a well-researched article based on the provided research materials. Include citations."
-      temperature: 0.5
+      temperature: 0.5               # Balanced creativity for content generation
     cost_model:
       estimated_cost_usd: 0.10
       max_cost_usd: 0.50
@@ -42,17 +43,19 @@ steps:
 
   - id: quality_check
     name: Automated Quality Check
+    # cpu type for deterministic validation logic
     type: cpu
     handler: foundry.quality_score
     dependencies:
       - generate_draft
     config:
-      min_word_count: 200
-      check_citations: true
+      min_word_count: 200            # Minimum word count threshold
+      check_citations: true          # Verify citation presence
     timeout: 10s
 
   - id: human_approval
     name: Editorial Review
+    # human_approval type blocks until a reviewer approves or rejects
     type: human_approval
     handler: approval.email_gate
     dependencies:
@@ -62,7 +65,7 @@ steps:
       reviewers:
         - editor@example.com
       instructions: "Review the generated content for accuracy and tone."
-    timeout: 48h
+    timeout: 48h                     # Allow up to 2 days for editorial review
 
   - id: publish
     name: Publish Content

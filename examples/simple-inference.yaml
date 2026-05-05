@@ -6,26 +6,31 @@ name: simple-inference
 version: "1.0"
 description: Single-step LLM inference workflow
 
+# Maximum total cost (USD) for one execution of this workflow.
 cost_budget: 1.00
 
 steps:
   - id: generate
     name: Generate Response
+    # Step type: inference (LLM call), io (external I/O), cpu (compute), human_approval (gate)
     type: inference
+    # Handler in provider.action format — routes to the OpenAI chat completion API
     handler: openai.chat
     config:
       model: gpt-4o-mini
       system_prompt: "You are a helpful assistant. Answer the user's question concisely."
+      # Controls randomness: 0.0 = deterministic, 1.0 = creative
       temperature: 0.7
       max_tokens: 512
     cost_model:
-      estimated_cost_usd: 0.01
-      max_cost_usd: 0.10
-      cost_per_token: 0.0000005
-      model: gpt-4o-mini
+      estimated_cost_usd: 0.01       # Expected cost for planning/display
+      max_cost_usd: 0.10             # Hard cap — step cancelled if exceeded
+      cost_per_token: 0.0000005      # Per-token cost for actual billing
+      model: gpt-4o-mini             # Model identifier for cost lookup
+    # Maximum time before the step is cancelled (Go duration: 30s, 5m, 2h)
     timeout: 30s
     retry_policy:
-      max_attempts: 2
-      initial_interval: 1s
-      max_interval: 5s
-      backoff_factor: 2.0
+      max_attempts: 2                # Total attempts including the initial try
+      initial_interval: 1s           # Wait before first retry
+      max_interval: 5s               # Cap on backoff wait time
+      backoff_factor: 2.0            # Multiplier applied after each retry

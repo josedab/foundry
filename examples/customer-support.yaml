@@ -6,6 +6,7 @@ name: customer-support
 version: "1.0"
 description: AI-powered customer support agent with escalation
 
+# Budget covers the full pipeline including LLM calls and external lookups.
 cost_budget: 2.00
 
 steps:
@@ -16,7 +17,7 @@ steps:
     config:
       model: gpt-4o-mini
       system_prompt: "Classify the support ticket into: billing, technical, account, general. Output JSON with category and urgency (low/medium/high)."
-      temperature: 0.1
+      temperature: 0.1               # Near-deterministic for classification tasks
     cost_model:
       estimated_cost_usd: 0.01
       max_cost_usd: 0.05
@@ -26,13 +27,14 @@ steps:
 
   - id: search_kb
     name: Search Knowledge Base
+    # io type for external data lookups
     type: io
     handler: knowledge_base.search
     dependencies:
       - classify_ticket
     config:
-      index: support-docs
-      top_k: 5
+      index: support-docs            # Knowledge base index to search
+      top_k: 5                       # Return top 5 results
     timeout: 15s
     retry_policy:
       max_attempts: 2
@@ -44,6 +46,7 @@ steps:
     name: Draft Response
     type: inference
     handler: openai.chat
+    # Depends on both classification and KB results for context
     dependencies:
       - classify_ticket
       - search_kb
@@ -60,11 +63,13 @@ steps:
 
   - id: escalation_check
     name: Check Escalation Need
+    # cpu type for deterministic condition evaluation
     type: cpu
     handler: foundry.evaluate_condition
     dependencies:
       - classify_ticket
     config:
+      # Expression evaluated against classify_ticket step output
       expression: "classify_ticket.urgency == 'high'"
     timeout: 5s
 
@@ -87,7 +92,7 @@ steps:
     dependencies:
       - human_review
     config:
-      template: support-reply
+      template: support-reply        # Email template identifier
     timeout: 30s
     retry_policy:
       max_attempts: 3

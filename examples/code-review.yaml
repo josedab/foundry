@@ -6,15 +6,17 @@ name: code-review
 version: "1.0"
 description: AI-powered code review pipeline with human-in-the-loop approval
 
+# Maximum total cost (USD) for one execution — enforced by the cost tracker.
 cost_budget: 5.00  # USD — total budget for one execution
 
 steps:
   - id: fetch_diff
     name: Fetch PR Diff
+    # io type: runs on the IO worker pool for external operations
     type: io
     handler: github.fetch_diff
     config:
-      repo: "{{repo}}"
+      repo: "{{repo}}"              # Template variable resolved from workflow input
       pr_number: "{{pr_number}}"
     timeout: 30s
     retry_policy:
@@ -27,12 +29,13 @@ steps:
     name: Security Analysis
     type: inference
     handler: openai.chat
+    # Steps listed here must complete before this step runs (DAG edges)
     dependencies:
       - fetch_diff
     config:
       model: gpt-4o
       system_prompt: "You are a security auditor. Analyze the code diff for vulnerabilities."
-      temperature: 0.1
+      temperature: 0.1                # Low temperature for focused, deterministic analysis
     cost_model:
       estimated_cost_usd: 0.08
       max_cost_usd: 0.50
@@ -44,6 +47,7 @@ steps:
     name: Code Quality Analysis
     type: inference
     handler: openai.chat
+    # This step also depends only on fetch_diff — runs in parallel with analyze_security
     dependencies:
       - fetch_diff
     config:
@@ -59,8 +63,10 @@ steps:
 
   - id: merge_analysis
     name: Merge Analysis Results
+    # cpu type: deterministic compute, runs on the CPU worker pool
     type: cpu
     handler: foundry.merge_json
+    # Waits for both parallel analyses to complete before merging
     dependencies:
       - analyze_security
       - analyze_quality
@@ -68,6 +74,7 @@ steps:
 
   - id: human_review
     name: Human Review Gate
+    # human_approval type: blocks execution until a human approves or rejects
     type: human_approval
     handler: approval.slack_gate
     dependencies:
@@ -75,7 +82,7 @@ steps:
     config:
       channel: "#code-review"
       mention: "@tech-lead"
-    timeout: 24h
+    timeout: 24h                     # Long timeout for human review
 
   - id: post_comments
     name: Post Review Comments
