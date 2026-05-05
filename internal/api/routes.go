@@ -26,6 +26,7 @@ func (s *RESTServer) setupRoutes() {
 	r.Use(middleware.Recoverer)
 	r.Use(corsMiddleware)
 	r.Use(securityHeaders)
+	r.Use(csrfProtection)
 
 	// Routes
 	r.Route("/api/v1", func(r chi.Router) {

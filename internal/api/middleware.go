@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"strings"
@@ -188,4 +190,66 @@ func perIPRateLimit(rate int, window time.Duration) func(http.Handler) http.Hand
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+const (
+	csrfCookieName = "_csrf"
+	csrfHeaderName = "X-CSRF-Token"
+	csrfTokenLen   = 32
+)
+
+// csrfProtection implements the double-submit cookie pattern.
+// It sets a CSRF token cookie and validates it on state-changing requests.
+// Requests authenticated via API key (Bearer token) are exempt since they
+// cannot be forged via cross-origin form submissions. Requests without
+// an existing CSRF cookie are also exempt (programmatic API clients).
+func csrfProtection(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Check if CSRF cookie exists in the incoming request
+		cookie, err := r.Cookie(csrfCookieName)
+		hasCookie := err == nil && cookie.Value != ""
+
+		// Set CSRF cookie if not present
+		if !hasCookie {
+			token, genErr := generateCSRFToken()
+			if genErr != nil {
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{
+				Name:     csrfCookieName,
+				Value:    token,
+				Path:     "/",
+				HttpOnly: false, // JS must read the token to send in headers
+				Secure:   r.TLS != nil,
+				SameSite: http.SameSiteStrictMode,
+				MaxAge:   86400,
+			})
+		}
+
+		// Validate CSRF token on state-changing methods for browser clients
+		if hasCookie && (r.Method == http.MethodPost || r.Method == http.MethodPut ||
+			r.Method == http.MethodDelete || r.Method == http.MethodPatch) {
+			// Skip CSRF check for API key authenticated requests
+			if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			headerToken := r.Header.Get(csrfHeaderName)
+			if headerToken == "" || subtle.ConstantTimeCompare([]byte(headerToken), []byte(cookie.Value)) != 1 {
+				writeError(w, r, http.StatusForbidden, "CSRF token mismatch")
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func generateCSRFToken() (string, error) {
+	b := make([]byte, csrfTokenLen)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
