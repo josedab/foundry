@@ -32,6 +32,26 @@ Foundry is a declarative workflow orchestrator designed for AI/ML pipelines. It 
             └────────────────────┘
 ```
 
+## Internal Package Map
+
+The `internal/` directory contains 60+ packages organized into logical groups:
+
+| Group | Packages | Purpose |
+|-------|----------|---------|
+| **Core Engine** | `engine`, `dag`, `worker`, `model`, `parser`, `template` | Scheduler, executor, DAG analysis, step types, YAML parsing |
+| **API Layer** | `api`, `grpcapi`, `handlers`, `streaming` | REST/gRPC endpoints, built-in step handlers, SSE streaming |
+| **Storage** | `store`, `migrate`, `checkpoint`, `replay` | Persistence (SQLite/Postgres), migrations, checkpoint/replay |
+| **LLM Integration** | `llm`, `routing`, `ratelimit`, `prompt`, `ensemble` | Multi-provider LLM, model routing, rate limiting, prompt tools |
+| **AI Features** | `guardrails`, `memory`, `multimodal`, `eval`, `nlworkflow`, `agentloop` | Guardrails, context memory, multimodal, evaluation, NL interface, agents |
+| **Orchestration** | `schedule`, `approval`, `cost`, `choreography`, `composition` | Cron scheduling, human approval, cost budgets, sagas, templates |
+| **Infrastructure** | `config`, `configutil`, `telemetry`, `observability`, `events`, `secrets` | Configuration, OpenTelemetry, Prometheus, pub/sub, secrets |
+| **Security & Compliance** | `identity`, `namespace`, `audit`, `compliance`, `idempotency` | SSO/RBAC, multi-tenancy, audit logs, PII detection, exactly-once |
+| **Distribution** | `distributed`, `federation`, `region`, `capacity`, `k8s`, `edge` | Clustering, multi-region, Kubernetes operator, edge runtime |
+| **Ecosystem** | `plugin`, `marketplace`, `importbridge`, `gitops`, `webhooks` | WASM plugins, template hub, workflow import, GitOps, webhooks |
+| **Developer Tools** | `cli`, `dashboard`, `playground`, `testing`, `versioning`, `chaos`, `optimizer` | CLI, web dashboard, sandbox, test framework, versioning, fault injection |
+| **Cloud** | `cloud`, `collaboration`, `protocols` | SaaS control plane, collaboration, protocol definitions |
+| **Public SDK** | `pkg/sdk/` | Go client library and workflow builder |
+
 ## Key Packages
 
 | Package | Path | Responsibility |
