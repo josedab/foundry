@@ -1,6 +1,7 @@
 package dag
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/foundry-ai/foundry/internal/model"
@@ -407,5 +408,86 @@ func TestNewGraph(t *testing.T) {
 	}
 	if len(g.Nodes) != 0 {
 		t.Errorf("expected empty graph, got %d nodes", len(g.Nodes))
+	}
+}
+
+func TestConcurrentSetOutputs(t *testing.T) {
+	t.Parallel()
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			g.Nodes["a"].SetOutputs(map[string]interface{}{
+				"iteration": i,
+			})
+		}(i)
+	}
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = g.Nodes["a"].GetOutputs()
+		}()
+	}
+	wg.Wait()
+
+	// Should not panic, outputs should be valid
+	got := g.Nodes["a"].GetOutputs()
+	if got == nil {
+		t.Error("expected non-nil outputs after concurrent writes")
+	}
+}
+
+func TestHasFailures_AllFailed(t *testing.T) {
+	t.Parallel()
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	g.Nodes["a"].SetStatus(model.StepFailed)
+	g.Nodes["b"].SetStatus(model.StepFailed)
+
+	if !g.HasFailures() {
+		t.Error("expected failures when all nodes failed")
+	}
+}
+
+func TestStepOutputs_OnlyWithOutputs(t *testing.T) {
+	t.Parallel()
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO},
+		{ID: "c", Type: model.StepTypeCPU},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Only set outputs on "a", leave "b" and "c" without outputs
+	g.Nodes["a"].SetOutputs(map[string]interface{}{"result": "done"})
+	g.Nodes["b"].SetStatus(model.StepCompleted)
+	// c has no outputs and is still pending
+
+	outputs := g.StepOutputs()
+	if len(outputs) != 1 {
+		t.Errorf("expected 1 step with outputs, got %d", len(outputs))
+	}
+	if outputs["a"]["result"] != "done" {
+		t.Errorf("expected a output 'done', got %v", outputs["a"]["result"])
 	}
 }
