@@ -4,152 +4,42 @@ sidebar_position: 1
 
 # Contributing
 
-Thank you for your interest in contributing to Foundry! This guide will help you get started.
+:::info Source of Truth
+This page summarizes the contributing guide. The full, up-to-date version is maintained at [`CONTRIBUTING.md`](https://github.com/foundry-ai/foundry/blob/main/CONTRIBUTING.md) in the repository root.
+:::
 
-## Development Setup
+## Quick Start
+
+```bash
+git clone https://github.com/foundry-ai/foundry.git
+cd foundry
+make setup   # copies .env, installs hooks, builds
+make run     # starts server with SQLite
+```
 
 ### Prerequisites
 
-- Go 1.25.0
+- Go 1.25.0+
 - Make
-- (Optional) Docker & Docker Compose for running PostgreSQL
-
-### Getting Started
-
-```bash
-# Clone the repository
-git clone https://github.com/foundry-ai/foundry.git
-cd foundry
-
-# One-command setup (copies .env, installs hooks, builds)
-make setup
-
-# Run the server (dev mode with SQLite)
-make run
-```
-
-Or step-by-step:
-
-```bash
-# Copy environment config and load it into your shell
-cp .env.example .env
-source .env
-
-# Install git pre-commit hooks
-make install-hooks
-
-# Build
-make build
-
-# Run tests
-make test
-
-# Run the server (dev mode with SQLite)
-make run
-```
+- (Optional) Docker & Docker Compose for PostgreSQL
 
 ## Making Changes
 
-1. **Fork** the repository and create a feature branch from `main`.
-2. **Write tests** for any new functionality.
-3. **Run the full test suite** before submitting:
-   ```bash
-   make test
-   make lint
-   ```
-4. **Format your code**:
-   ```bash
-   make fmt
-   ```
+1. Fork the repo and create a feature branch from `main`.
+2. Write tests for new functionality.
+3. Run `make test && make lint` before submitting.
+4. Format code with `make fmt`.
 
 ## Pull Request Process
 
-1. Update documentation if your change affects public APIs or configuration.
-2. Ensure all CI checks pass (build, test, lint).
+1. Update docs if your change affects public APIs or configuration.
+2. Ensure all CI checks pass.
 3. Keep PRs focused — one feature or fix per PR.
-4. Write a clear PR description explaining *what* and *why*.
 
 ## Code Style
 
 - Follow standard Go conventions (`gofmt`, `goimports`).
 - Use `log/slog` for structured logging.
-- Handle errors explicitly — do not discard with `_ =`.
-- Add comments only where the logic is non-obvious.
+- Handle errors explicitly.
 
-## Makefile Targets
-
-Run `make help` for a quick reference. The full list:
-
-| Target | Description |
-|--------|-------------|
-| `make build` | Build the foundry binary into `bin/` |
-| `make setup` | One-command project bootstrap (env + hooks + build) |
-| `make test` | Run all tests with race detection |
-| `make test-one` | Run a single test (`make test-one RUN=TestName PKG=./path`) |
-| `make test-coverage` | Run tests with coverage report (HTML output) |
-| `make test-integration` | Run integration tests against PostgreSQL (starts via Docker) |
-| `make lint` | Run `golangci-lint` |
-| `make fmt` | Format code with `gofmt` and `goimports` |
-| `make check` | Run `fmt`, `lint`, and `test` in sequence |
-| `make run` | Build and run the Foundry server (auto-loads `.env` if present) |
-| `make dev` | Run with hot-reload via `air` (auto-loads `.env` if present) |
-| `make docker-dev` | Start PostgreSQL via Docker and run Foundry with hot-reload (no local Go needed) |
-| `make clean` | Remove build artifacts, coverage files, and dev database |
-| `make seed` | Seed example workflows into a running server |
-| `make install-hooks` | Install git pre-commit hook (runs fmt + lint) |
-| `make verify-deps` | Verify and tidy Go module dependencies |
-| `make release` | Create a release with `goreleaser` |
-| `make docker-build` | Build the Docker image |
-| `make docker-up` | Start all services via Docker Compose |
-| `make docker-down` | Stop all services and remove volumes |
-| `make docker-logs` | Tail Docker Compose logs |
-| `make docker-restart` | Restart all Docker Compose services |
-| `make help` | Show all available targets with descriptions |
-
-## Database Migrations
-
-Database migrations are defined as raw SQL in `internal/store/migrations.go` (the `MigrationsSQL` constant). They are automatically applied on server startup via `store.Migrate()`.
-
-**How to add a new migration:**
-
-1. Append your DDL statements to the `MigrationsSQL` constant in `internal/store/migrations.go`.
-2. Use `IF NOT EXISTS` for all `CREATE TABLE` and `CREATE INDEX` statements — migrations are re-applied on every startup and must be idempotent.
-3. Rollback is **not** supported; design migrations to be additive (add columns/tables, don't drop or rename).
-4. All SQL must be compatible with **both PostgreSQL and SQLite**. Avoid database-specific syntax (e.g., use `TEXT` instead of `VARCHAR`, avoid `SERIAL` — use the store's ID generation instead).
-
-## Release Process
-
-Foundry uses [GoReleaser](https://goreleaser.com) to build and publish releases.
-
-### Versioning
-
-The project follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The current version is set in the `Makefile` via the `VERSION` variable and injected at build time via `-ldflags`.
-
-### Creating a Release
-
-1. Ensure all tests and lints pass:
-   ```bash
-   make check
-   ```
-2. Tag the release commit:
-   ```bash
-   git tag -a v0.2.0 -m "Release v0.2.0"
-   git push origin v0.2.0
-   ```
-3. Run GoReleaser (requires the `goreleaser` CLI):
-   ```bash
-   make release
-   ```
-   This builds cross-platform binaries, generates checksums, and creates a GitHub release with the tag's changelog.
-
-> **CI note:** In CI, GoReleaser is triggered automatically by pushing a semver tag (`v*`).
-
-## Reporting Issues
-
-- Use GitHub Issues for bug reports and feature requests.
-- Include steps to reproduce for bugs.
-- Check existing issues before opening a duplicate.
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the [Apache License 2.0](https://github.com/foundry-ai/foundry/blob/main/LICENSE).
+For the full guide including Makefile targets, database migrations, and release process, see [`CONTRIBUTING.md`](https://github.com/foundry-ai/foundry/blob/main/CONTRIBUTING.md).
