@@ -413,7 +413,7 @@ func (h *CollabAPIHandler) HandleJoinSession(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := h.manager.JoinSession(req.SessionID, req.User); err != nil {
-		writeCollabJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		writeCollabJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 		return
 	}
 	writeCollabJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -424,7 +424,7 @@ func (h *CollabAPIHandler) HandleGetPresence(w http.ResponseWriter, r *http.Requ
 	sessionID := r.URL.Query().Get("session_id")
 	session, err := h.manager.GetSession(sessionID)
 	if err != nil {
-		writeCollabJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		writeCollabJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 		return
 	}
 	session.mu.RLock()
@@ -437,7 +437,7 @@ func (h *CollabAPIHandler) HandleStreamEvents(w http.ResponseWriter, r *http.Req
 	sessionID := r.URL.Query().Get("session_id")
 	session, err := h.manager.GetSession(sessionID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
 	flusher, ok := w.(http.Flusher)

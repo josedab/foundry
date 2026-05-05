@@ -369,7 +369,7 @@ func (s *Server) handleSendTask(w http.ResponseWriter, ctx context.Context, req 
 	if err != nil {
 		task.State = TaskStateFailed
 		s.logger.Error("task handler failed", slog.String("task_id", task.ID), slog.String("error", err.Error()))
-		writeJSONRPCError(w, req.ID, -32000, err.Error())
+		writeJSONRPCError(w, req.ID, -32000, "internal error")
 		return
 	}
 

@@ -40,7 +40,7 @@ func (s *RESTServer) storeVersion(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.versionStore.Store(wf); err != nil {
 		s.logError(r, "failed to store version", slog.String("error", err.Error()))
-		writeError(w, r, http.StatusConflict, err.Error())
+		writeError(w, r, http.StatusConflict, "version already exists or could not be stored")
 		return
 	}
 	writeJSON(w, http.StatusCreated, wf)
@@ -63,7 +63,7 @@ func (s *RESTServer) getVersion(w http.ResponseWriter, r *http.Request) {
 	version := chi.URLParam(r, "version")
 	wf, err := s.versionStore.GetVersion(name, version)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "version not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, wf)
@@ -76,7 +76,7 @@ func (s *RESTServer) getLatestVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	wf, err := s.versionStore.LatestVersion(name)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "no versions found")
 		return
 	}
 	writeJSON(w, http.StatusOK, wf)
@@ -94,7 +94,7 @@ func (s *RESTServer) setCanary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.versionStore.SetCanary(name, &cfg); err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "invalid canary configuration")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -167,7 +167,7 @@ func (s *RESTServer) advanceRollout(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	plan, err := s.gradualRollout.AdvanceStage(name)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, "failed to advance rollout stage")
 		return
 	}
 	writeJSON(w, http.StatusOK, plan)
@@ -200,7 +200,7 @@ func (s *RESTServer) rollbackVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.versionStore.Rollback(name, req.Version); err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "rollback target version not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -221,7 +221,7 @@ func (s *RESTServer) routeVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	workflowID, err := s.headerRouter.RouteWithHeaders(name, r.Header)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, "no matching version route")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"workflow_id": workflowID})
