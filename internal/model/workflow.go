@@ -95,20 +95,44 @@ type ImportRef struct {
 	OutputMap map[string]string `yaml:"output_map,omitempty" json:"output_map,omitempty"`
 }
 
+// CacheConfig configures step-level caching for semantic deduplication.
+type CacheConfig struct {
+	Enabled             bool              `yaml:"enabled" json:"enabled"`
+	SimilarityThreshold float64           `yaml:"similarity_threshold,omitempty" json:"similarity_threshold,omitempty"`
+	TTL                 string            `yaml:"ttl,omitempty" json:"ttl,omitempty"`
+	MaxEntries          int               `yaml:"max_entries,omitempty" json:"max_entries,omitempty"`
+	PerModelLimits      map[string]int    `yaml:"per_model_limits,omitempty" json:"per_model_limits,omitempty"`
+}
+
+// ExperimentConfig configures A/B testing for workflow variants.
+type ExperimentConfig struct {
+	Name     string           `yaml:"name" json:"name"`
+	Variants []VariantConfig  `yaml:"variants" json:"variants"`
+}
+
+// VariantConfig defines a single experiment variant.
+type VariantConfig struct {
+	Name       string                 `yaml:"name" json:"name"`
+	Weight     float64                `yaml:"weight" json:"weight"`
+	Overrides  map[string]interface{} `yaml:"overrides,omitempty" json:"overrides,omitempty"`
+}
+
 // Workflow is a declarative capability graph.
 type Workflow struct {
-	ID          string         `yaml:"id" json:"id"`
-	Name        string         `yaml:"name" json:"name"`
-	Version     string         `yaml:"version" json:"version"`
-	Description string         `yaml:"description,omitempty" json:"description,omitempty"`
-	Steps       []Step         `yaml:"steps" json:"steps"`
-	CostBudget  float64        `yaml:"cost_budget,omitempty" json:"cost_budget,omitempty"`
-	Routing     *RoutingConfig `yaml:"routing,omitempty" json:"routing,omitempty"`
-	Schedule    string         `yaml:"schedule,omitempty" json:"schedule,omitempty"`
-	Namespace   string         `yaml:"namespace,omitempty" json:"namespace,omitempty"`
-	Imports     []ImportRef    `yaml:"imports,omitempty" json:"imports,omitempty"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
+	ID          string            `yaml:"id" json:"id"`
+	Name        string            `yaml:"name" json:"name"`
+	Version     string            `yaml:"version" json:"version"`
+	Description string            `yaml:"description,omitempty" json:"description,omitempty"`
+	Steps       []Step            `yaml:"steps" json:"steps"`
+	CostBudget  float64           `yaml:"cost_budget,omitempty" json:"cost_budget,omitempty"`
+	Routing     *RoutingConfig    `yaml:"routing,omitempty" json:"routing,omitempty"`
+	Schedule    string            `yaml:"schedule,omitempty" json:"schedule,omitempty"`
+	Namespace   string            `yaml:"namespace,omitempty" json:"namespace,omitempty"`
+	Imports     []ImportRef       `yaml:"imports,omitempty" json:"imports,omitempty"`
+	Cache       *CacheConfig      `yaml:"cache,omitempty" json:"cache,omitempty"`
+	Experiment  *ExperimentConfig `yaml:"experiment,omitempty" json:"experiment,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
 // DefaultRetryPolicy returns a sane default retry policy.
