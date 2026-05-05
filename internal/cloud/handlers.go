@@ -91,7 +91,9 @@ func (h *CloudAPIHandler) HandleGetUsage(w http.ResponseWriter, r *http.Request)
 func writeCloudJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("failed to encode JSON response", slog.String("error", err.Error()))
+	}
 }
 
 func writeCloudError(w http.ResponseWriter, code int, msg string) {
