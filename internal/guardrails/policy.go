@@ -193,7 +193,7 @@ func (pe *PolicyEngine) Evaluate(ctx context.Context, policyName string, data []
 	return result, nil
 }
 
-func (pe *PolicyEngine) evaluateRule(_ context.Context, rule PolicyRule, data []byte) RuleEvalResult {
+func (pe *PolicyEngine) evaluateRule(ctx context.Context, rule PolicyRule, data []byte) RuleEvalResult {
 	result := RuleEvalResult{
 		RuleID:   rule.ID,
 		RuleName: rule.Name,
@@ -293,7 +293,7 @@ func (pe *PolicyEngine) evaluateRule(_ context.Context, rule PolicyRule, data []
 				Severity: Severity(rule.Action),
 				Config:   rule.Config,
 			}
-			violations, _ := pe.engine.RunHooks(context.Background(), []HookConfig{hookConfig}, data, "", "", PhasePre)
+			violations, _ := pe.engine.RunHooks(ctx, []HookConfig{hookConfig}, data, "", "", PhasePre)
 			if len(violations) > 0 {
 				result.Passed = false
 				for _, v := range violations {
