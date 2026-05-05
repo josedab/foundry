@@ -1,6 +1,9 @@
 package capacity
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // MetricType classifies collected metrics.
 type MetricType string
@@ -28,10 +31,13 @@ type TimeSeries struct {
 	MetricType MetricType    `json:"metric_type"`
 	Points     []DataPoint   `json:"points"`
 	MaxAge     time.Duration `json:"-"`
+	mu         sync.Mutex
 }
 
 // Add appends a data point and evicts expired ones.
 func (ts *TimeSeries) Add(value float64, labels map[string]string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	ts.Points = append(ts.Points, DataPoint{
 		Timestamp: time.Now().UTC(),
 		Value:     value,
@@ -58,6 +64,8 @@ func (ts *TimeSeries) evict() {
 
 // Average returns the average value over the time series.
 func (ts *TimeSeries) Average() float64 {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	if len(ts.Points) == 0 {
 		return 0
 	}
@@ -70,6 +78,8 @@ func (ts *TimeSeries) Average() float64 {
 
 // Last returns the most recent data point value.
 func (ts *TimeSeries) Last() float64 {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	if len(ts.Points) == 0 {
 		return 0
 	}
@@ -78,6 +88,8 @@ func (ts *TimeSeries) Last() float64 {
 
 // Trend returns the linear trend (positive = increasing).
 func (ts *TimeSeries) Trend() float64 {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	n := len(ts.Points)
 	if n < 2 {
 		return 0
