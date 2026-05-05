@@ -2388,6 +2388,19 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/docs:
+    get:
+      summary: Serve OpenAPI specification
+      operationId: serveOpenAPISpec
+      tags: [Documentation]
+      responses:
+        "200":
+          description: OpenAPI 3.0 specification document
+          content:
+            application/yaml:
+              schema:
+                type: string
+
 components:
   parameters:
     id:
