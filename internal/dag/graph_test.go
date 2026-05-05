@@ -491,3 +491,48 @@ func TestStepOutputs_OnlyWithOutputs(t *testing.T) {
 		t.Errorf("expected a output 'done', got %v", outputs["a"]["result"])
 	}
 }
+
+func TestAreDependenciesSatisfied_Unsatisfied(t *testing.T) {
+	t.Parallel()
+	wf := makeWorkflow([]model.Step{
+		{ID: "a", Type: model.StepTypeInference},
+		{ID: "b", Type: model.StepTypeIO, Dependencies: []string{"a"}},
+	})
+	g, err := BuildFromWorkflow(wf)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// a is still pending — b should not be ready
+	g.Nodes["a"].SetStatus(model.StepRunning)
+	ready := g.ReadySteps()
+	for _, r := range ready {
+		if r.Step.ID == "b" {
+			t.Error("b should not be ready while a is running")
+		}
+	}
+
+	// Set a to failed — b should still not be ready
+	g.Nodes["a"].SetStatus(model.StepFailed)
+	ready = g.ReadySteps()
+	for _, r := range ready {
+		if r.Step.ID == "b" {
+			t.Error("b should not be ready when a has failed")
+		}
+	}
+}
+
+func TestAreDependenciesSatisfied_MissingDep(t *testing.T) {
+	t.Parallel()
+	g := NewGraph()
+	g.Nodes["b"] = &Node{
+		Step:         &model.Step{ID: "b", Type: model.StepTypeIO},
+		Status:       model.StepPending,
+		Dependencies: []string{"nonexistent"},
+	}
+
+	ready := g.ReadySteps()
+	if len(ready) != 0 {
+		t.Error("node with missing dependency should not be ready")
+	}
+}
