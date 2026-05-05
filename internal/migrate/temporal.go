@@ -353,7 +353,7 @@ func (c *TemporalConverter) convertWorkflow(wf temporalWorkflow, source, filenam
 		})
 	}
 
-	for i, act := range wf.activities {
+	for _, act := range wf.activities {
 		step := foundryStep{
 			ID:      toKebabCase(act.funcName),
 			Name:    act.name,
@@ -380,7 +380,6 @@ func (c *TemporalConverter) convertWorkflow(wf temporalWorkflow, source, filenam
 			}
 		}
 
-		_ = i
 		fw.Steps = append(fw.Steps, step)
 	}
 
