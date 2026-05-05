@@ -290,3 +290,113 @@ func TestTracker_StepCost_UnknownExecution(t *testing.T) {
 		t.Errorf("expected 0 for unknown execution, got %f", cost)
 	}
 }
+
+func TestTracker_IsBudgetExceeded_AtExactBudget(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	tracker.SetBudget("exec-exact", 1.00)
+	tracker.RecordCost("exec-exact", "step-a", 0.50)
+	tracker.RecordCost("exec-exact", "step-b", 0.50)
+
+	exceeded, err := tracker.IsBudgetExceeded("exec-exact")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Exactly at budget (remaining=0) is NOT exceeded (remaining < 0 check)
+	if exceeded {
+		t.Error("expected budget at exact limit to not be exceeded")
+	}
+}
+
+func TestTracker_IsBudgetExceeded_NoBudgetSet(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	tracker.RecordCost("exec-nobudget", "step-a", 0.50)
+
+	_, err := tracker.IsBudgetExceeded("exec-nobudget")
+	if err == nil {
+		t.Error("expected error when no budget set")
+	}
+}
+
+func TestTracker_CostBreakdown_Empty(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	breakdown := tracker.CostBreakdown("nonexistent")
+	if len(breakdown) != 0 {
+		t.Errorf("expected empty breakdown, got %d entries", len(breakdown))
+	}
+}
+
+func TestTracker_RemainingBudget_WithCosts(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	tracker.SetBudget("exec-rem", 5.00)
+	tracker.RecordCost("exec-rem", "step-a", 1.50)
+	tracker.RecordCost("exec-rem", "step-b", 2.00)
+
+	remaining, err := tracker.RemainingBudget("exec-rem")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if remaining != 1.50 {
+		t.Errorf("expected remaining 1.50, got %f", remaining)
+	}
+}
+
+func TestTracker_StepCost_KnownStep(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	tracker.RecordCost("exec-step", "step-known", 0.42)
+
+	cost := tracker.StepCost("exec-step", "step-known")
+	if cost != 0.42 {
+		t.Errorf("expected 0.42, got %f", cost)
+	}
+
+	cost = tracker.StepCost("exec-step", "step-unknown")
+	if cost != 0 {
+		t.Errorf("expected 0 for unknown step, got %f", cost)
+	}
+}
+
+func TestTracker_ConcurrentRecordCost_IsBudgetExceeded(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	execID := "exec-race-budget"
+	tracker.SetBudget(execID, 1.0)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			tracker.RecordCost(execID, fmt.Sprintf("step-%d", i), 0.01)
+		}(i)
+	}
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tracker.IsBudgetExceeded(execID)
+		}()
+	}
+	wg.Wait()
+
+	total := tracker.TotalCost(execID)
+	expected := 0.50
+	if total < expected-0.001 || total > expected+0.001 {
+		t.Errorf("expected total ~%f, got %f", expected, total)
+	}
+}
+
+func TestTracker_Reset_UnknownExecution(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker()
+	// Should not panic
+	tracker.Reset("nonexistent")
+	total := tracker.TotalCost("nonexistent")
+	if total != 0 {
+		t.Errorf("expected 0 after reset of unknown execution, got %f", total)
+	}
+}
