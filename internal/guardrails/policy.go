@@ -498,6 +498,7 @@ func (h *PolicyAPIHandler) HandleListPacks(w http.ResponseWriter, _ *http.Reques
 
 // HandleEvaluatePolicy evaluates data against a policy.
 func (h *PolicyAPIHandler) HandleEvaluatePolicy(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		PolicyName  string          `json:"policy_name"`
 		Data        json.RawMessage `json:"data"`

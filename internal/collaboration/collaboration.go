@@ -391,6 +391,7 @@ func NewCollabAPIHandler(manager *SessionManager, logger *slog.Logger) *CollabAP
 
 // HandleCreateSession creates a new collaborative session.
 func (h *CollabAPIHandler) HandleCreateSession(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		WorkflowID string `json:"workflow_id"`
 	}
@@ -404,6 +405,7 @@ func (h *CollabAPIHandler) HandleCreateSession(w http.ResponseWriter, r *http.Re
 
 // HandleJoinSession adds a user to a session.
 func (h *CollabAPIHandler) HandleJoinSession(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		SessionID string `json:"session_id"`
 		User      User   `json:"user"`

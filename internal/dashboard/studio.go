@@ -341,6 +341,7 @@ func (h *StudioAPIHandler) HandleGetPalette(w http.ResponseWriter, _ *http.Reque
 
 // HandleCreateSession creates a new studio session.
 func (h *StudioAPIHandler) HandleCreateSession(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		UserID string `json:"user_id"`
 	}
@@ -368,6 +369,7 @@ func (h *StudioAPIHandler) HandleGetSession(w http.ResponseWriter, r *http.Reque
 
 // HandleUpdateGraph updates the graph in a session.
 func (h *StudioAPIHandler) HandleUpdateGraph(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		SessionID string        `json:"session_id"`
 		Graph     WorkflowGraph `json:"graph"`
@@ -385,6 +387,7 @@ func (h *StudioAPIHandler) HandleUpdateGraph(w http.ResponseWriter, r *http.Requ
 
 // HandlePreviewYAML converts a graph to YAML preview.
 func (h *StudioAPIHandler) HandlePreviewYAML(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var graph WorkflowGraph
 	if err := json.NewDecoder(r.Body).Decode(&graph); err != nil {
 		writeStudioError(w, http.StatusBadRequest, "invalid graph")

@@ -407,6 +407,7 @@ func (h *SearchAPIHandler) HandleSearch(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req SearchRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return

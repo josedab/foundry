@@ -303,6 +303,7 @@ func NewBuilderAPIHandler(studio *StudioManager, deployFunc func(string) (string
 
 // HandleValidateConnection validates a proposed connection.
 func (h *BuilderAPIHandler) HandleValidateConnection(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		Graph    WorkflowGraph `json:"graph"`
 		SourceID string        `json:"source_id"`
@@ -318,6 +319,7 @@ func (h *BuilderAPIHandler) HandleValidateConnection(w http.ResponseWriter, r *h
 
 // HandleEstimateCost estimates cost for a graph.
 func (h *BuilderAPIHandler) HandleEstimateCost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var graph WorkflowGraph
 	if err := json.NewDecoder(r.Body).Decode(&graph); err != nil {
 		writeStudioError(w, http.StatusBadRequest, "invalid graph")
@@ -329,6 +331,7 @@ func (h *BuilderAPIHandler) HandleEstimateCost(w http.ResponseWriter, r *http.Re
 
 // HandleYAMLToGraph converts YAML to visual graph.
 func (h *BuilderAPIHandler) HandleYAMLToGraph(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		YAML string `json:"yaml"`
 	}
@@ -352,6 +355,7 @@ func (h *BuilderAPIHandler) HandleYAMLToGraph(w http.ResponseWriter, r *http.Req
 
 // HandleValidateGraph validates a graph for deployment.
 func (h *BuilderAPIHandler) HandleValidateGraph(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var graph WorkflowGraph
 	if err := json.NewDecoder(r.Body).Decode(&graph); err != nil {
 		writeStudioError(w, http.StatusBadRequest, "invalid graph")
@@ -366,6 +370,7 @@ func (h *BuilderAPIHandler) HandleValidateGraph(w http.ResponseWriter, r *http.R
 
 // HandleDeploy deploys a workflow from the visual builder.
 func (h *BuilderAPIHandler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req DeployRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeStudioError(w, http.StatusBadRequest, "invalid request")

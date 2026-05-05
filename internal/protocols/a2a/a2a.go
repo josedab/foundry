@@ -328,6 +328,7 @@ func (s *Server) serveAgentCard(w http.ResponseWriter) {
 }
 
 func (s *Server) handleJSONRPC(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req JSONRPCRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONRPCError(w, nil, -32700, "parse error")
