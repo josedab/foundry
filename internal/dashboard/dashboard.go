@@ -21,8 +21,8 @@ func Handler(logger *slog.Logger) http.Handler {
 	fileServer := http.FileServer(http.FS(subFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
-		// Override the global CSP for the dashboard SPA which uses inline script/style
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
+		// Override the global CSP for the dashboard SPA which uses inline styles
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
 		fileServer.ServeHTTP(w, r)
 	})
 }
@@ -47,7 +47,7 @@ func PlaygroundHandler(logger *slog.Logger) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if _, err := w.Write(playgroundHTML); err != nil {
 			logger.Error("failed to write playground response", slog.String("error", err.Error()))
