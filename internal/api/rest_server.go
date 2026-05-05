@@ -14,13 +14,17 @@ import (
 
 	"github.com/foundry-ai/foundry/internal/cloud"
 	"github.com/foundry-ai/foundry/internal/composition"
+	"github.com/foundry-ai/foundry/internal/cost"
 	"github.com/foundry-ai/foundry/internal/events"
 	"github.com/foundry-ai/foundry/internal/gitops"
 	"github.com/foundry-ai/foundry/internal/llm"
+	"github.com/foundry-ai/foundry/internal/marketplace"
 	"github.com/foundry-ai/foundry/internal/optimizer"
+	"github.com/foundry-ai/foundry/internal/playground"
 	"github.com/foundry-ai/foundry/internal/prompt"
 	"github.com/foundry-ai/foundry/internal/replay"
 	"github.com/foundry-ai/foundry/internal/streaming"
+	"github.com/foundry-ai/foundry/internal/versioning"
 	"github.com/foundry-ai/foundry/internal/webhooks"
 )
 
@@ -34,14 +38,26 @@ type RESTServer struct {
 	optimizer         *optimizer.Engine
 	replayManager     *replay.ReplayManager
 	visualDebugger    *replay.VisualDebugger
+	autoTuner         *optimizer.AutoTuner
 	adaptiveOptimizer *optimizer.AdaptiveOptimizer
 	gitopsController  *gitops.Controller
 	eventMesh         *webhooks.EventMesh
 	promptIDE         *prompt.IDE
+	playgroundService *prompt.PlaygroundService
 	compositionLib    *composition.StepLibrary
 	metering          *cloud.MeteringEngine
 	freeTier          *cloud.FreeTierManager
 	webhookInbound    *webhooks.InboundWebhookManager
+	analyticsService     *cost.DashboardService
+	marketplaceRegistry  *marketplace.Registry
+	communityHub         *marketplace.CommunityHub
+	versionStore         *versioning.VersionStore
+	healthMonitor     *versioning.HealthMonitor
+	gradualRollout    *versioning.GradualRollout
+	headerRouter      *versioning.HeaderRouter
+	semanticCache     *llm.SemanticCache
+	triggerManager    *events.TriggerManager
+	sandboxService    *playground.Service
 	logger            *slog.Logger
 	devMode           bool
 }
@@ -75,18 +91,52 @@ func NewRESTServer(handlers *Handlers, eventBus *events.Bus, llmReg *llm.Registr
 		}, logger),
 		eventMesh:      webhooks.NewEventMesh(logger),
 		promptIDE:      prompt.NewIDE(prompt.NewRegistry()),
+		playgroundService: prompt.NewPlaygroundService(prompt.NewIDE(prompt.NewRegistry())),
 		compositionLib: composition.NewStepLibrary(),
 		metering:       cloud.NewMeteringEngine(logger),
 		freeTier:       cloud.NewFreeTierManager(logger),
-		webhookInbound: webhooks.NewInboundWebhookManager(logger),
-		logger:         logger,
-		devMode:        devMode,
+		webhookInbound:   webhooks.NewInboundWebhookManager(logger),
+		analyticsService: cost.NewDashboardService(cost.NewAnalytics()),
+		logger:           logger,
+		devMode:          devMode,
 	}
+
+	// Initialize marketplace subsystem
+	mpStore := marketplace.NewInMemoryTemplateStore()
+	s.marketplaceRegistry = marketplace.NewRegistry(mpStore, logger)
+	s.communityHub = marketplace.NewCommunityHub(s.marketplaceRegistry, logger)
+
+	// Initialize versioning subsystem
+	vs := versioning.NewVersionStore(logger)
+	hm := versioning.NewHealthMonitor(vs, logger)
+	s.versionStore = vs
+	s.healthMonitor = hm
+	s.gradualRollout = versioning.NewGradualRollout(vs, hm, logger)
+	s.headerRouter = versioning.NewHeaderRouter(vs)
+
+	// Initialize semantic cache
+	s.semanticCache = llm.NewSemanticCache(llm.DefaultCacheConfig(), nil, logger)
+
+	// Initialize trigger manager
+	s.triggerManager = events.NewTriggerManager(logger)
+
+	// Initialize sandbox playground service
+	s.sandboxService = playground.NewService(playground.PlaygroundConfig{}, logger)
+
+	// Initialize auto-tuner
+	s.autoTuner = optimizer.NewAutoTuner(s.optimizer, s.adaptiveOptimizer)
+
 	s.setupRoutes()
 
 	// Wire inbound webhook trigger to workflow execution
 	s.webhookInbound.SetTriggerHandler(func(workflowID string, payload json.RawMessage) error {
 		_, err := handlers.RunWorkflow(context.Background(), workflowID, payload)
+		return err
+	})
+
+	// Wire trigger manager to workflow execution
+	s.triggerManager.SetExecutionCallback(func(workflowID string, input json.RawMessage) error {
+		_, err := handlers.RunWorkflow(context.Background(), workflowID, input)
 		return err
 	})
 
