@@ -1,5 +1,5 @@
 .PHONY: build test lint clean run dev docker-build docker-up docker-down fmt test-one \
-       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose api-docs
+       check install-hooks docker-logs docker-restart verify-deps release seed test-integration help docs setup docker-dev lint-install doctor bench test-verbose api-docs changelog
 
 BINARY_NAME=foundry
 VERSION?=0.1.0
@@ -90,6 +90,11 @@ verify-deps: ## Verify and tidy Go module dependencies
 release: ## Create a release with goreleaser
 	@which goreleaser > /dev/null 2>&1 || (echo "goreleaser not found, install from https://goreleaser.com" && exit 1)
 	goreleaser release --clean
+
+changelog: ## Generate CHANGELOG.md from conventional commits (requires git-cliff)
+	@which git-cliff > /dev/null 2>&1 || (echo "git-cliff not found, install from https://git-cliff.org" && exit 1)
+	git-cliff -o CHANGELOG.md
+	@echo "CHANGELOG.md updated"
 
 seed: ## Seed example workflows into a running server (requires jq)
 	@command -v jq >/dev/null 2>&1 || { echo "Error: jq is required for seeding. Install it: brew install jq (macOS) or apt-get install jq (Linux)"; exit 1; }
