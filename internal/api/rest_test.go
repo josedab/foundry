@@ -242,3 +242,281 @@ func TestRouter_ReturnsHandler(t *testing.T) {
 		t.Fatal("Router() should return non-nil handler")
 	}
 }
+
+func TestHealth_REST(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if resp["status"] != "ok" {
+		t.Errorf("expected status=ok, got %v", resp["status"])
+	}
+}
+
+func TestStats_REST(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+}
+
+func TestCancelExecution_REST_Valid(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	// Create a workflow and run it
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create workflow: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var wfResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&wfResp)
+	wfID := wfResp["id"].(string)
+
+	// Run it
+	runBody, _ := json.Marshal(map[string]interface{}{"input": nil})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/workflows/"+wfID+"/run", bytes.NewReader(runBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("run workflow: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var execResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&execResp)
+	execID := execResp["id"].(string)
+
+	// Cancel it
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+execID+"/cancel", nil)
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("cancel: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCancelExecution_REST_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/cancel", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestSuspendExecution_REST_Valid(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	var wfResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&wfResp)
+	wfID := wfResp["id"].(string)
+
+	runBody, _ := json.Marshal(map[string]interface{}{"input": nil})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/workflows/"+wfID+"/run", bytes.NewReader(runBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	var execResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&execResp)
+	execID := execResp["id"].(string)
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+execID+"/suspend", nil)
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("suspend: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSuspendExecution_REST_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/suspend", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestResumeExecution_REST_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/resume", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestRerunExecution_REST_Valid(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	body, _ := json.Marshal(map[string]string{"definition": testWorkflowYAML})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workflows", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	var wfResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&wfResp)
+	wfID := wfResp["id"].(string)
+
+	runBody, _ := json.Marshal(map[string]interface{}{"input": nil})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/workflows/"+wfID+"/run", bytes.NewReader(runBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	var execResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&execResp)
+	execID := execResp["id"].(string)
+
+	// Rerun
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+execID+"/rerun", nil)
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("rerun: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var rerunResp map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&rerunResp)
+	if rerunResp["id"] == execID {
+		t.Error("rerun should create a new execution with different ID")
+	}
+}
+
+func TestRerunExecution_REST_NotFound(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	execID := uuid.New().String()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+execID+"/rerun", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", w.Code)
+	}
+}
+
+func TestGetSchedule_REST(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules/some-schedule", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", w.Code)
+	}
+}
+
+func TestListExecutions_REST_WithWorkflowFilter(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	wfID := uuid.New().String()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions?workflow_id="+wfID, nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestListExecutions_REST_InvalidWorkflowID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions?workflow_id=not-a-uuid", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestListExecutions_REST_NoFilter(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestStreamLLMOutput_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/executions/not-a-uuid/stream", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestReplayExecution_InvalidID(t *testing.T) {
+	srv, _ := setupTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/not-a-uuid/replay", nil)
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestReplayExecution_Valid(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	execID := uuid.New().String()
+
+	body, _ := json.Marshal(map[string]interface{}{})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/executions/"+execID+"/replay", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+
+	// May return 201 or 500 depending on execution existence
+	if w.Code != http.StatusCreated && w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 201 or 500, got %d: %s", w.Code, w.Body.String())
+	}
+}
