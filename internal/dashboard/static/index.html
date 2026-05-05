@@ -75,6 +75,8 @@ svg.dag-edges line{stroke:var(--border);stroke-width:2}
       <div class="nav-item" onclick="showView('workflows')">📋 Workflows</div>
       <div class="nav-item" onclick="showView('executions')">▶ Executions</div>
       <div class="nav-item" onclick="showView('workers')">⚙ Worker Pools</div>
+      <div class="nav-item" onclick="showView('analytics')">📈 Analytics</div>
+      <div class="nav-item" onclick="showView('debugger')">🔍 Debugger</div>
     </div>
     <div class="card" id="recent-executions">
       <h3>Recent Executions</h3>
@@ -112,7 +114,7 @@ function escapeHTML(str) {
 function showView(view) {
   currentView = view;
   document.querySelectorAll('.nav-item').forEach((el, i) => {
-    el.classList.toggle('active', ['overview','workflows','executions','workers'][i] === view);
+    el.classList.toggle('active', ['overview','workflows','executions','workers','analytics','debugger'][i] === view);
   });
   refresh();
 }
@@ -275,10 +277,278 @@ async function viewExecution(id) {
 function switchTab(el, id) {
   el.parentElement.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   el.classList.add('active');
-  ['dag-tab','timeline-tab','cost-tab','steps-tab'].forEach(t=>{
+  const tabs = el.parentElement.dataset.tabs ? el.parentElement.dataset.tabs.split(',') : ['dag-tab','timeline-tab','cost-tab','steps-tab'];
+  tabs.forEach(t=>{
     const e = document.getElementById(t);
     if(e) e.style.display = t===id?'block':'none';
   });
+}
+
+// --- Analytics View ---
+async function renderAnalytics() {
+  const main = document.getElementById('main-content');
+  const [summary, trends, modelUsage, latency, anomalies, patterns] = await Promise.all([
+    fetchJSON(`${API}/analytics/summary`),
+    fetchJSON(`${API}/analytics/cost-trends?granularity=daily`),
+    fetchJSON(`${API}/analytics/model-usage`),
+    fetchJSON(`${API}/analytics/latency`),
+    fetchJSON(`${API}/analytics/anomalies`),
+    fetchJSON(`${API}/analytics/patterns`)
+  ]);
+
+  let anomalyHTML = '<div class="empty">No anomalies detected</div>';
+  if (anomalies && anomalies.length > 0) {
+    anomalyHTML = `<table><tr><th>Type</th><th>Message</th><th>Value</th></tr>
+      ${anomalies.map(a => `<tr><td><span class="status failed">${escapeHTML(a.type)}</span></td>
+        <td>${escapeHTML(a.message)}</td><td>$${(a.value||0).toFixed(4)}</td></tr>`).join('')}</table>`;
+  }
+
+  let modelHTML = '<div class="empty">No model usage data</div>';
+  if (modelUsage && modelUsage.length > 0) {
+    const maxCost = Math.max(...modelUsage.map(m => m.total_cost), 0.0001);
+    modelHTML = modelUsage.map(m => `<div class="cost-bar">
+      <span style="min-width:140px;font-size:12px">${escapeHTML(m.model)}</span>
+      <div class="bar" style="width:${Math.max(4,(m.total_cost/maxCost)*200)}px"></div>
+      <span class="cost-label">$${m.total_cost.toFixed(4)} · ${m.calls} calls</span>
+    </div>`).join('');
+  }
+
+  let trendHTML = '<div class="empty">No trend data</div>';
+  if (trends && trends.data_points && trends.data_points.length > 0) {
+    trendHTML = `<table><tr><th>Date</th><th>Cost</th><th>Records</th></tr>
+      ${trends.data_points.map(dp => `<tr><td>${escapeHTML(new Date(dp.timestamp).toLocaleDateString())}</td>
+        <td>$${dp.cost.toFixed(4)}</td><td>${dp.count}</td></tr>`).join('')}</table>`;
+  }
+
+  main.innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="value">$${(summary?.total_cost||0).toFixed(4)}</div><div class="label">Total Cost</div></div>
+      <div class="stat"><div class="value">${summary?.execution_count||0}</div><div class="label">Executions</div></div>
+      <div class="stat"><div class="value">${latency?.p50?.toFixed(1)||'–'}ms</div><div class="label">P50 Latency</div></div>
+      <div class="stat"><div class="value">${latency?.p99?.toFixed(1)||'–'}ms</div><div class="label">P99 Latency</div></div>
+    </div>
+    <div class="tab-bar" data-tabs="analytics-trends,analytics-models,analytics-anomalies,analytics-patterns">
+      <div class="tab active" onclick="switchTab(this,'analytics-trends')">Cost Trends</div>
+      <div class="tab" onclick="switchTab(this,'analytics-models')">Model Usage</div>
+      <div class="tab" onclick="switchTab(this,'analytics-anomalies')">Anomalies</div>
+      <div class="tab" onclick="switchTab(this,'analytics-patterns')">Patterns</div>
+    </div>
+    <div id="analytics-trends" class="card"><h3>Cost Trends</h3>${trendHTML}</div>
+    <div id="analytics-models" class="card" style="display:none"><h3>Model Usage</h3>${modelHTML}</div>
+    <div id="analytics-anomalies" class="card" style="display:none"><h3>Anomalies</h3>${anomalyHTML}</div>
+    <div id="analytics-patterns" class="card" style="display:none"><h3>Execution Patterns</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div><strong style="font-size:12px;color:var(--muted)">By Hour of Day</strong>
+          <table><tr><th>Hour</th><th>Count</th></tr>
+            ${patterns ? Array.from({length:24},(_, i) => patterns.by_hour[i] > 0 ? `<tr><td>${i}:00</td><td>${patterns.by_hour[i]}</td></tr>` : '').join('') : ''}
+          </table></div>
+        <div><strong style="font-size:12px;color:var(--muted)">By Day of Week</strong>
+          <table><tr><th>Day</th><th>Count</th></tr>
+            ${patterns ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i) => patterns.by_day_of_week[i] > 0 ? `<tr><td>${d}</td><td>${patterns.by_day_of_week[i]}</td></tr>` : '').join('') : ''}
+          </table></div>
+      </div>
+    </div>`;
+}
+
+// --- Debugger View ---
+let debugExecId = '';
+
+async function renderDebugger() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `
+    <div class="card">
+      <h3>Workflow Debugger</h3>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="dbg-exec-id" placeholder="Execution ID" value="${escapeHTML(debugExecId)}"
+          style="flex:1;padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:monospace;font-size:13px">
+        <button onclick="loadDebugger()" style="padding:6px 16px;background:var(--accent);color:#fff;border:none;border-radius:4px;cursor:pointer">Load</button>
+      </div>
+    </div>
+    <div id="dbg-content">${debugExecId ? '<div id="loading">Loading debugger...</div>' : '<div class="empty">Enter an execution ID to start debugging</div>'}</div>`;
+  if (debugExecId) await loadDebuggerData();
+}
+
+async function loadDebugger() {
+  debugExecId = document.getElementById('dbg-exec-id').value.trim();
+  if (!debugExecId) return;
+  await renderDebugger();
+}
+
+async function loadDebuggerData() {
+  const id = debugExecId;
+  const [dag, timeline, breakpoints, scrubber, costBreakdown] = await Promise.all([
+    fetchJSON(`${API}/debugger/${id}/dag`),
+    fetchJSON(`${API}/debugger/${id}/timeline`),
+    fetchJSON(`${API}/debugger/${id}/breakpoints`),
+    fetchJSON(`${API}/debugger/${id}/scrubber`),
+    fetchJSON(`${API}/debugger/${id}/cost-breakdown`)
+  ]);
+
+  const el = document.getElementById('dbg-content');
+
+  // DAG tab
+  let dagHTML = '<div class="empty">No DAG data</div>';
+  if (dag && dag.nodes && dag.nodes.length > 0) {
+    const w = (dag.width || 800) + 40;
+    const h = (dag.height || 300) + 80;
+    let edges = '';
+    let nodes = '';
+    dag.nodes.forEach(n => {
+      const st = n.status || 'pending';
+      nodes += `<div class="dag-node ${st}" style="left:${n.x+20}px;top:${n.y+20}px" onclick="dbgInspectStep('${escapeHTML(n.step_id)}')">
+        <div class="node-label">${escapeHTML(n.label)}</div>
+        <div class="node-status">${st} · $${(n.cost||0).toFixed(4)}</div></div>`;
+    });
+    (dag.edges||[]).forEach(e => {
+      const src = dag.nodes.find(n=>n.step_id===e.source_id);
+      const tgt = dag.nodes.find(n=>n.step_id===e.target_id);
+      if (src && tgt) edges += `<line x1="${src.x+80}" y1="${src.y+50}" x2="${tgt.x+80}" y2="${tgt.y+20}" />`;
+    });
+    dagHTML = `<div class="dag-container" style="height:${h}px"><svg class="dag-edges" viewBox="0 0 ${w} ${h}">${edges}</svg>${nodes}</div>`;
+  }
+
+  // Timeline tab
+  let timelineHTML = '<div class="empty">No timeline data</div>';
+  if (timeline && timeline.events && timeline.events.length > 0) {
+    const colors = {completed:'var(--green)',running:'var(--accent)',failed:'var(--red)',pending:'var(--border)',skipped:'var(--muted)'};
+    timelineHTML = `<div class="timeline">${timeline.events.map(ev => `
+      <div class="timeline-item">
+        <span style="min-width:100px;font-size:12px">${escapeHTML(ev.step_id)}</span>
+        <div class="timeline-bar" style="width:${Math.max(20,Math.min(200,(ev.elapsed_ms||1)/10))}px;background:${colors[ev.status]||colors.pending}"></div>
+        <span style="font-size:11px;color:var(--muted)">${ev.elapsed_ms}ms</span>
+        <span class="status ${ev.status}">${ev.status}</span>
+        <span style="font-size:11px;color:var(--muted)">$${(ev.cost||0).toFixed(4)}</span>
+      </div>`).join('')}</div>`;
+  }
+
+  // Breakpoints tab
+  let bpHTML = `<div style="display:flex;gap:8px;margin-bottom:12px">
+    <input id="bp-step-id" placeholder="Step ID" style="flex:1;padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:13px">
+    <select id="bp-type" style="padding:6px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:13px">
+      <option value="step_entry">Step Entry</option><option value="step_exit">Step Exit</option><option value="conditional">Conditional</option>
+    </select>
+    <button onclick="dbgSetBreakpoint()" style="padding:6px 12px;background:var(--green);color:#fff;border:none;border-radius:4px;cursor:pointer">Add</button>
+  </div>`;
+  if (breakpoints && breakpoints.length > 0) {
+    bpHTML += `<table><tr><th>Step</th><th>Type</th><th>Hits</th><th>Enabled</th><th></th></tr>
+      ${breakpoints.map(bp => `<tr>
+        <td style="font-family:monospace">${escapeHTML(bp.step_id)}</td>
+        <td>${escapeHTML(bp.type)}</td><td>${bp.hit_count}</td>
+        <td>${bp.enabled?'✓':'✗'}</td>
+        <td><button onclick="dbgRemoveBreakpoint('${escapeHTML(bp.step_id)}')" style="padding:2px 8px;background:var(--red);color:#fff;border:none;border-radius:3px;cursor:pointer;font-size:11px">Remove</button></td>
+      </tr>`).join('')}</table>`;
+  } else {
+    bpHTML += '<div class="empty">No breakpoints set</div>';
+  }
+
+  // Scrubber tab
+  let scrubberHTML = '<div class="empty">No scrubber data</div>';
+  if (scrubber && scrubber.states && scrubber.states.length > 0) {
+    scrubberHTML = `<div style="margin-bottom:12px">
+      <input type="range" id="dbg-scrubber" min="0" max="${scrubber.states.length-1}" value="0"
+        style="width:100%;accent-color:var(--accent)" oninput="dbgScrubberChange(this.value)">
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted)">
+        <span>Step 0</span><span id="dbg-scrubber-label">Step 0: ${escapeHTML(scrubber.states[0].step_id)}</span><span>Step ${scrubber.states.length-1}</span>
+      </div>
+    </div>
+    <div id="dbg-scrubber-detail" class="card" style="font-size:13px">
+      <strong>${escapeHTML(scrubber.states[0].step_id)}</strong> · ${scrubber.states[0].phase} · $${(scrubber.states[0].cost_usd||0).toFixed(4)}
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <input id="dbg-diff-from" type="number" min="0" max="${scrubber.states.length-1}" value="0" placeholder="From" style="width:80px;padding:6px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text)">
+      <input id="dbg-diff-to" type="number" min="0" max="${scrubber.states.length-1}" value="${Math.min(1,scrubber.states.length-1)}" placeholder="To" style="width:80px;padding:6px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text)">
+      <button onclick="dbgComputeDiff()" style="padding:6px 12px;background:var(--accent);color:#fff;border:none;border-radius:4px;cursor:pointer">Diff</button>
+    </div>
+    <div id="dbg-diff-result"></div>`;
+    window._scrubberStates = scrubber.states;
+  }
+
+  // Cost breakdown tab
+  let costHTML = '<div class="empty">No cost data</div>';
+  if (costBreakdown && costBreakdown.steps && costBreakdown.steps.length > 0) {
+    const maxCost = Math.max(...costBreakdown.steps.map(s=>s.cost), 0.0001);
+    costHTML = `<div style="margin-bottom:12px;font-size:14px">Total: <strong>$${(costBreakdown.total_cost||0).toFixed(4)}</strong></div>
+      ${costBreakdown.steps.map(s => `<div class="cost-bar">
+        <span style="min-width:120px;font-size:12px">${escapeHTML(s.step_id)}</span>
+        <div class="bar" style="width:${Math.max(4,(s.cost/maxCost)*200)}px"></div>
+        <span class="cost-label">$${s.cost.toFixed(4)} (${s.percent.toFixed(1)}%)</span>
+      </div>`).join('')}`;
+  }
+
+  // Step inspector panel
+  let inspectorHTML = '<div id="dbg-inspector"><div class="empty">Click a DAG node to inspect a step</div></div>';
+
+  el.innerHTML = `
+    <div class="tab-bar" data-tabs="dbg-dag,dbg-timeline,dbg-bp,dbg-scrub,dbg-cost">
+      <div class="tab active" onclick="switchTab(this,'dbg-dag')">DAG</div>
+      <div class="tab" onclick="switchTab(this,'dbg-timeline')">Timeline</div>
+      <div class="tab" onclick="switchTab(this,'dbg-bp')">Breakpoints</div>
+      <div class="tab" onclick="switchTab(this,'dbg-scrub')">Time Travel</div>
+      <div class="tab" onclick="switchTab(this,'dbg-cost')">Costs</div>
+    </div>
+    <div id="dbg-dag" class="card">${dagHTML}${inspectorHTML}</div>
+    <div id="dbg-timeline" class="card" style="display:none">${timelineHTML}</div>
+    <div id="dbg-bp" class="card" style="display:none">${bpHTML}</div>
+    <div id="dbg-scrub" class="card" style="display:none">${scrubberHTML}</div>
+    <div id="dbg-cost" class="card" style="display:none">${costHTML}</div>`;
+}
+
+async function dbgInspectStep(stepId) {
+  const detail = await fetchJSON(`${API}/debugger/${debugExecId}/inspect/${stepId}`);
+  const el = document.getElementById('dbg-inspector');
+  if (!detail) { el.innerHTML = '<div class="empty">Failed to load step details</div>'; return; }
+  el.innerHTML = `<div class="card" style="margin-top:12px">
+    <h3>Step: ${escapeHTML(detail.step_id)}</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px">
+      <div><strong style="font-size:12px;color:var(--muted)">Status</strong><div><span class="status ${detail.status}">${detail.status}</span></div></div>
+      <div><strong style="font-size:12px;color:var(--muted)">Duration</strong><div>${detail.duration_ms}ms</div></div>
+      <div><strong style="font-size:12px;color:var(--muted)">Cost</strong><div>$${(detail.cost||0).toFixed(4)}</div></div>
+      <div><strong style="font-size:12px;color:var(--muted)">Snapshots</strong><div>${(detail.snapshots||[]).length}</div></div>
+    </div>
+    ${detail.input ? `<div style="margin-top:12px"><strong style="font-size:12px;color:var(--muted)">Input</strong><pre style="background:var(--bg);padding:8px;border-radius:4px;font-size:11px;overflow-x:auto;margin-top:4px">${escapeHTML(JSON.stringify(detail.input,null,2))}</pre></div>` : ''}
+    ${detail.output ? `<div style="margin-top:12px"><strong style="font-size:12px;color:var(--muted)">Output</strong><pre style="background:var(--bg);padding:8px;border-radius:4px;font-size:11px;overflow-x:auto;margin-top:4px">${escapeHTML(JSON.stringify(detail.output,null,2))}</pre></div>` : ''}
+  </div>`;
+}
+
+async function dbgSetBreakpoint() {
+  const stepId = document.getElementById('bp-step-id').value.trim();
+  const bpType = document.getElementById('bp-type').value;
+  if (!stepId) return;
+  await fetch(`${API}/debugger/${debugExecId}/breakpoints`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({step_id: stepId, type: bpType})
+  });
+  await loadDebuggerData();
+}
+
+async function dbgRemoveBreakpoint(stepId) {
+  await fetch(`${API}/debugger/${debugExecId}/breakpoints/${stepId}`, {method:'DELETE'});
+  await loadDebuggerData();
+}
+
+function dbgScrubberChange(val) {
+  const states = window._scrubberStates;
+  if (!states || !states[val]) return;
+  const s = states[val];
+  document.getElementById('dbg-scrubber-label').textContent = `Step ${val}: ${s.step_id}`;
+  document.getElementById('dbg-scrubber-detail').innerHTML = `<strong>${escapeHTML(s.step_id)}</strong> · ${escapeHTML(s.phase)} · $${(s.cost_usd||0).toFixed(4)}`;
+}
+
+async function dbgComputeDiff() {
+  const from = document.getElementById('dbg-diff-from').value;
+  const to = document.getElementById('dbg-diff-to').value;
+  const diff = await fetchJSON(`${API}/debugger/${debugExecId}/diff?from=${from}&to=${to}`);
+  const el = document.getElementById('dbg-diff-result');
+  if (!diff) { el.innerHTML = '<div class="empty" style="margin-top:8px">No diff data</div>'; return; }
+  const changes = Object.values(diff.changes || {});
+  el.innerHTML = `<div class="card" style="margin-top:12px">
+    <div style="font-size:13px;margin-bottom:8px">Cost Δ: <strong>$${(diff.cost_delta||0).toFixed(4)}</strong> · Time Δ: <strong>${diff.time_delta_ms||0}ms</strong></div>
+    ${changes.length > 0 ? `<table><tr><th>Variable</th><th>Type</th><th>Old</th><th>New</th></tr>
+      ${changes.map(c=>`<tr><td>${escapeHTML(c.key)}</td><td><span class="status ${c.type==='added'?'completed':c.type==='removed'?'failed':'running'}">${c.type}</span></td>
+        <td style="font-size:11px;font-family:monospace">${c.old_value?escapeHTML(JSON.stringify(c.old_value)):'-'}</td>
+        <td style="font-size:11px;font-family:monospace">${c.new_value?escapeHTML(JSON.stringify(c.new_value)):'-'}</td></tr>`).join('')}
+    </table>` : '<div class="empty">No variable changes</div>'}
+  </div>`;
 }
 
 function layoutDAG(steps) {
@@ -329,6 +599,8 @@ async function refresh() {
     case 'workflows': await renderWorkflows(); break;
     case 'executions': await renderExecutions(); break;
     case 'workers': await renderWorkers(); break;
+    case 'analytics': await renderAnalytics(); break;
+    case 'debugger': await renderDebugger(); break;
   }
   await loadRecentExecutions();
 }

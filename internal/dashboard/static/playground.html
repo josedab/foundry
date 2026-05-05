@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Foundry Playground</title>
+<style>
+:root{--bg:#0f172a;--surface:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#3b82f6;--green:#22c55e;--red:#ef4444;--yellow:#eab308;--purple:#a855f7}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column}
+.header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:16px}
+.header h1{font-size:18px;font-weight:600}
+.header .badge{background:var(--purple);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px}
+.toolbar{display:flex;align-items:center;gap:8px;margin-left:auto}
+.btn{padding:6px 16px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-size:13px;transition:all 0.2s}
+.btn:hover{border-color:var(--accent)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:#2563eb}
+.btn-green{background:var(--green);border-color:var(--green);color:#fff}
+.btn-green:hover{background:#16a34a}
+select.btn{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M3 5l3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+.layout{display:grid;grid-template-columns:1fr 1fr;flex:1;overflow:hidden}
+.panel{display:flex;flex-direction:column;overflow:hidden}
+.panel-header{padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.editor-panel{border-right:1px solid var(--border)}
+.editor-wrap{flex:1;position:relative;overflow:hidden}
+#code-editor{width:100%;height:100%;background:var(--bg);color:var(--text);border:none;outline:none;resize:none;padding:16px;font-family:'SF Mono',Monaco,'Cascadia Code','Fira Code',Consolas,monospace;font-size:13px;line-height:1.6;tab-size:2}
+#code-editor::placeholder{color:var(--muted)}
+.results-panel{overflow-y:auto;padding:16px}
+.result-section{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:12px}
+.result-section h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.error-item{background:#450a0a;border:1px solid var(--red);border-radius:6px;padding:8px 12px;margin-bottom:6px;font-size:13px;color:#fca5a5}
+.step-item{display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--bg);border-radius:6px;margin-bottom:6px;font-size:13px}
+.step-order{background:var(--accent);color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0}
+.step-name{font-weight:600;flex:1}
+.step-type{color:var(--muted);font-size:11px;background:var(--surface);padding:2px 6px;border-radius:3px}
+.step-cost{color:var(--green);font-size:12px}
+.cost-total{font-size:20px;font-weight:700;color:var(--green)}
+.cost-total.over-budget{color:var(--red)}
+.workflow-name{font-size:16px;font-weight:600;margin-bottom:4px}
+.workflow-meta{font-size:12px;color:var(--muted)}
+.dag-container{position:relative;min-height:200px;background:#0c1222;border-radius:8px;padding:16px;overflow:auto}
+.dag-node{position:absolute;background:var(--surface);border:2px solid var(--border);border-radius:8px;padding:8px 12px;font-size:12px;min-width:120px;text-align:center;transition:border-color 0.2s}
+.dag-node:hover{border-color:var(--accent)}
+.dag-node .node-label{font-weight:600}
+.dag-node .node-type{font-size:10px;color:var(--muted);margin-top:2px}
+svg.dag-edges{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+svg.dag-edges line{stroke:var(--border);stroke-width:2}
+svg.dag-edges polygon{fill:var(--border)}
+.modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:100;align-items:center;justify-content:center}
+.modal-overlay.active{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;min-width:400px;max-width:500px}
+.modal h2{font-size:16px;margin-bottom:16px}
+.share-url-input{width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:monospace;font-size:13px;margin-bottom:12px}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--muted);gap:8px;padding:40px}
+.empty-state .icon{font-size:32px}
+.status-bar{background:var(--surface);border-top:1px solid var(--border);padding:4px 16px;font-size:11px;color:var(--muted);display:flex;gap:16px}
+.link{color:var(--accent);text-decoration:none;font-size:13px}
+.link:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>⚒ Foundry</h1>
+  <span class="badge">Playground</span>
+  <a href="/dashboard/" class="link">← Dashboard</a>
+  <div class="toolbar">
+    <select class="btn" id="examples-select" onchange="loadExample()">
+      <option value="">📂 Load Example...</option>
+    </select>
+    <button class="btn btn-green" onclick="runSandbox()">▶ Run</button>
+    <button class="btn btn-primary" onclick="shareSandbox()">🔗 Share</button>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="panel editor-panel">
+    <div class="panel-header">
+      <span>YAML Editor</span>
+      <span id="editor-status"></span>
+    </div>
+    <div class="editor-wrap">
+      <textarea id="code-editor" spellcheck="false" placeholder="# Write your Foundry workflow YAML here...
+name: my-workflow
+version: '1.0'
+steps:
+  - id: step1
+    name: My Step
+    type: inference
+    handler: openai/chat"></textarea>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header">
+      <span>Results</span>
+      <span id="results-status"></span>
+    </div>
+    <div class="results-panel" id="results-panel">
+      <div class="empty-state">
+        <div class="icon">🧪</div>
+        <div>Write a workflow and click <strong>Run</strong> to simulate execution</div>
+        <div>Or load an example to get started</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar">
+  <span id="sandbox-id">No sandbox</span>
+  <span id="step-count">0 steps</span>
+</div>
+
+<div class="modal-overlay" id="share-modal">
+  <div class="modal">
+    <h2>🔗 Share Playground</h2>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Share this URL to let others view and run your workflow:</p>
+    <input type="text" class="share-url-input" id="share-url-input" readonly>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeShareModal()">Close</button>
+      <button class="btn btn-primary" onclick="copyShareURL()">📋 Copy URL</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/api/v1';
+let currentSandboxId = null;
+
+async function fetchJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(body.error || `HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+async function loadExamples() {
+  try {
+    const examples = await fetchJSON(`${API}/sandbox/examples`);
+    const sel = document.getElementById('examples-select');
+    examples.forEach((ex, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = ex.name;
+      sel.appendChild(opt);
+    });
+    window._examples = examples;
+  } catch (e) {
+    console.error('Failed to load examples:', e);
+  }
+}
+
+function loadExample() {
+  const sel = document.getElementById('examples-select');
+  const idx = sel.value;
+  if (idx === '' || !window._examples) return;
+  const ex = window._examples[parseInt(idx)];
+  document.getElementById('code-editor').value = ex.code;
+  document.getElementById('editor-status').textContent = ex.name;
+  sel.value = '';
+  currentSandboxId = null;
+  document.getElementById('sandbox-id').textContent = 'No sandbox';
+}
+
+async function runSandbox() {
+  const code = document.getElementById('code-editor').value.trim();
+  if (!code) return;
+
+  const resultsPanel = document.getElementById('results-panel');
+  resultsPanel.innerHTML = '<div class="empty-state"><div class="icon">⏳</div><div>Running simulation...</div></div>';
+  document.getElementById('results-status').textContent = 'running...';
+
+  try {
+    const sb = await fetchJSON(`${API}/sandbox/create`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({code})
+    });
+    currentSandboxId = sb.id;
+    document.getElementById('sandbox-id').textContent = `Sandbox: ${sb.id.substring(0, 8)}...`;
+
+    const result = await fetchJSON(`${API}/sandbox/${sb.id}/run`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'}
+    });
+
+    renderResults(result);
+    document.getElementById('results-status').textContent = result.parsed ? '✓ parsed' : '✗ errors';
+    document.getElementById('step-count').textContent = `${result.step_count} steps`;
+  } catch (e) {
+    resultsPanel.innerHTML = `<div class="result-section"><h3>❌ Error</h3><div class="error-item">${escapeHtml(e.message)}</div></div>`;
+    document.getElementById('results-status').textContent = 'error';
+  }
+}
+
+function renderResults(result) {
+  const panel = document.getElementById('results-panel');
+  let html = '';
+
+  // Workflow info
+  if (result.workflow_name) {
+    html += `<div class="result-section">
+      <div class="workflow-name">${escapeHtml(result.workflow_name)}</div>
+      <div class="workflow-meta">${result.step_count} steps · Estimated cost: $${result.estimated_cost_usd.toFixed(4)}</div>
+    </div>`;
+  }
+
+  // Validation errors
+  if (result.validation_errors && result.validation_errors.length > 0) {
+    html += '<div class="result-section"><h3>⚠️ Validation Errors</h3>';
+    result.validation_errors.forEach(err => {
+      html += `<div class="error-item">${escapeHtml(err)}</div>`;
+    });
+    html += '</div>';
+  }
+
+  // DAG visualization
+  if (result.nodes && result.nodes.length > 0) {
+    html += '<div class="result-section"><h3>🔀 DAG Preview</h3>';
+    html += `<div class="dag-container" id="dag-container" style="min-height:${Math.max(200, computeDAGHeight(result))}px">`;
+    html += renderDAG(result.nodes, result.edges || []);
+    html += '</div></div>';
+  }
+
+  // Simulated steps
+  if (result.simulated_steps && result.simulated_steps.length > 0) {
+    html += '<div class="result-section"><h3>📋 Execution Order</h3>';
+    result.simulated_steps.forEach(step => {
+      html += `<div class="step-item">
+        <div class="step-order">${step.order}</div>
+        <div class="step-name">${escapeHtml(step.name)}</div>
+        <span class="step-type">${escapeHtml(step.type)}</span>
+        ${step.estimated_cost_usd > 0 ? `<span class="step-cost">$${step.estimated_cost_usd.toFixed(4)}</span>` : ''}
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  // Cost estimate
+  if (result.parsed) {
+    const overBudget = result.validation_errors && result.validation_errors.some(e => e.includes('exceeds budget'));
+    html += `<div class="result-section"><h3>💰 Cost Estimate</h3>
+      <div class="cost-total ${overBudget ? 'over-budget' : ''}">$${result.estimated_cost_usd.toFixed(4)}</div>
+      ${overBudget ? '<div style="color:var(--red);font-size:12px;margin-top:4px">Exceeds workflow budget</div>' : ''}
+    </div>`;
+  }
+
+  panel.innerHTML = html;
+}
+
+function computeDAGHeight(result) {
+  if (!result.nodes) return 200;
+  const levels = computeLevels(result.nodes, result.edges || []);
+  return (Math.max(...Object.values(levels)) + 1) * 80 + 40;
+}
+
+function computeLevels(nodes, edges) {
+  const levels = {};
+  const deps = {};
+  nodes.forEach(n => { levels[n.id] = 0; deps[n.id] = []; });
+  edges.forEach(e => { if (deps[e.to]) deps[e.to].push(e.from); });
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    nodes.forEach(n => {
+      if (deps[n.id].length > 0) {
+        const maxDep = Math.max(...deps[n.id].map(d => levels[d] || 0));
+        const newLevel = maxDep + 1;
+        if (newLevel > levels[n.id]) {
+          levels[n.id] = newLevel;
+          changed = true;
+        }
+      }
+    });
+  }
+  return levels;
+}
+
+function renderDAG(nodes, edges) {
+  const levels = computeLevels(nodes, edges);
+  const levelGroups = {};
+  nodes.forEach(n => {
+    const lvl = levels[n.id];
+    if (!levelGroups[lvl]) levelGroups[lvl] = [];
+    levelGroups[lvl].push(n);
+  });
+
+  const nodePositions = {};
+  let html = '';
+
+  Object.keys(levelGroups).sort((a,b) => a-b).forEach(lvl => {
+    const group = levelGroups[lvl];
+    const y = parseInt(lvl) * 80 + 16;
+    group.forEach((n, i) => {
+      const x = (i * 160) + 16 + ((parseInt(lvl) % 2) * 40);
+      nodePositions[n.id] = {x: x + 60, y: y + 20};
+      html += `<div class="dag-node" style="left:${x}px;top:${y}px">
+        <div class="node-label">${escapeHtml(n.name || n.id)}</div>
+        <div class="node-type">${escapeHtml(n.type)}</div>
+      </div>`;
+    });
+  });
+
+  // SVG edges
+  let svg = '<svg class="dag-edges">';
+  edges.forEach(e => {
+    const from = nodePositions[e.from];
+    const to = nodePositions[e.to];
+    if (from && to) {
+      svg += `<line x1="${from.x}" y1="${from.y + 20}" x2="${to.x}" y2="${to.y - 4}"/>`;
+    }
+  });
+  svg += '</svg>';
+
+  return svg + html;
+}
+
+async function shareSandbox() {
+  if (!currentSandboxId) {
+    await runSandbox();
+    if (!currentSandboxId) return;
+  }
+  try {
+    const resp = await fetchJSON(`${API}/sandbox/${currentSandboxId}/share-url`);
+    document.getElementById('share-url-input').value = window.location.origin + resp.share_url;
+    document.getElementById('share-modal').classList.add('active');
+  } catch (e) {
+    alert('Failed to generate share URL: ' + e.message);
+  }
+}
+
+function closeShareModal() {
+  document.getElementById('share-modal').classList.remove('active');
+}
+
+function copyShareURL() {
+  const input = document.getElementById('share-url-input');
+  input.select();
+  navigator.clipboard.writeText(input.value).then(() => {
+    const btn = event.target;
+    btn.textContent = '✓ Copied!';
+    setTimeout(() => { btn.textContent = '📋 Copy URL'; }, 2000);
+  });
+}
+
+async function loadSharedSandbox() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('share');
+  if (!token) return;
+
+  try {
+    const sb = await fetchJSON(`${API}/sandbox/share/${token}`);
+    document.getElementById('code-editor').value = sb.code;
+    currentSandboxId = sb.id;
+    document.getElementById('sandbox-id').textContent = `Sandbox: ${sb.id.substring(0, 8)}... (shared)`;
+    document.getElementById('editor-status').textContent = 'Loaded from share link';
+    await runSandbox();
+  } catch (e) {
+    console.error('Failed to load shared sandbox:', e);
+  }
+}
+
+function escapeHtml(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// Editor keyboard shortcuts
+document.getElementById('code-editor').addEventListener('keydown', function(e) {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = this.selectionStart;
+    this.value = this.value.substring(0, start) + '  ' + this.value.substring(this.selectionEnd);
+    this.selectionStart = this.selectionEnd = start + 2;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    runSandbox();
+  }
+});
+
+// Init
+loadExamples();
+loadSharedSandbox();
+</script>
+</body>
+</html>
