@@ -24,6 +24,8 @@ import (
 "github.com/foundry-ai/foundry/internal/model"
 "github.com/foundry-ai/foundry/internal/observability"
 "github.com/foundry-ai/foundry/internal/optimizer"
+"github.com/foundry-ai/foundry/internal/protocols/a2a"
+"github.com/foundry-ai/foundry/internal/protocols/mcp"
 "github.com/foundry-ai/foundry/internal/store"
 "github.com/foundry-ai/foundry/internal/telemetry"
 foundrytest "github.com/foundry-ai/foundry/internal/testing"
@@ -180,6 +182,13 @@ handlerRegistry.RegisterAll(func(name string, h func(context.Context, model.Step
 	executor.RegisterHandler(name, h)
 })
 logger.Info("built-in handlers registered", slog.Int("count", len(handlerRegistry.List())))
+
+// A2A and MCP protocol handlers
+executor.RegisterHandler("a2a.send", a2a.NewStepHandler(logger))
+mcpRegistry := mcp.NewServerRegistry(logger)
+mcpRegistry.StartHealthMonitor(ctx, 60*time.Second)
+executor.RegisterHandler("mcp.tool", mcp.NewStepHandler(mcpRegistry, logger))
+logger.Info("protocol handlers registered (A2A, MCP)")
 
 // Worker pools
 poolSizes := map[string]int{
