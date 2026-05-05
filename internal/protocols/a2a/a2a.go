@@ -417,7 +417,6 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, ctx context.Context, re
 		writeJSONRPCError(w, req.ID, -32001, "task not found")
 		return
 	}
-	_ = ctx // context available for future cleanup
 	writeJSONRPCResult(w, req.ID, task)
 }
 
